@@ -1,0 +1,81 @@
+# Connectors
+
+Dingo doesn't know any messaging platform. It starts a connector, a program
+that does, and the two trade messages. To put Dingo on another platform, write
+a connector for it; nothing in Dingo has to change.
+
+```yaml
+# config.yaml: the program and its arguments. A path is relative to Dingo's folder.
+connector: [bin/my-connector, run]
+```
+
+## Rules
+
+- Each message is one JSON object on one line: events on the connector's stdout,
+  requests on its stdin. Anything on stderr goes to Dingo's log.
+- `DINGO_DATA`, also the working directory, is a folder for the connector's own
+  files, such as its login. Dingo uses `state.json`, `jobs/`, `git/` and
+  `logins/` in it.
+- Signing in is the connector's business, for example with a command of its own.
+- When stdin closes, exit. When the connection is lost for good, exit with an
+  error: Dingo stops too, and whatever runs Dingo starts both again.
+- Ignore requests and fields you don't know.
+
+## Events
+
+First, once connected:
+
+```json
+{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts"]}
+```
+
+`features` lists what the platform can do. Dingo does without the rest.
+
+For each message a person sends, but not Dingo's own, reactions or edits:
+
+```json
+{"type":"message","message":{
+  "id":"m1", "sender":"+15551234567", "text":"@Dingo fix the header", "sent":1767225600000,
+  "chat":{"id":"c1","title":"Website","group":true,"members":["+15551234567","+15557654321"],"address":{}},
+  "mention":"@Dingo", "thread":"m1", "in_thread":false, "reply":{},
+  "files":[{"name":"logo.png","ref":{}}]
+}}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique, and the same if the message is delivered again |
+| `sender`, `members` | A phone number with `+` and country code, a lowercase email address, or the platform's own id as `platform:id`. `members` leaves Dingo out |
+| `sent` | Milliseconds since 1970 |
+| `chat.id` | Never changes. In a direct message it stands for the conversation with that person |
+| `chat.title` | The group's name, if it has one |
+| `mention` | If the message tags Dingo, how the text spells it |
+| `thread` | With `threads`: the id of the message its thread hangs from, or its own id |
+| `in_thread` | It was sent as a reply in that thread |
+| `address`, `reply`, `ref` | Anything the connector needs to send to the chat, answer in the thread or fetch the file. Dingo keeps them, also across restarts, and hands them back unread |
+
+When a group gets a new name:
+
+```json
+{"type":"renamed","chat":{"id":"c1","title":"New website"}}
+```
+
+## Requests
+
+Each has a number in `call`. Answer every one, in any order:
+
+```json
+{"type":"result","call":7}
+{"type":"result","call":7,"error":"what went wrong"}
+```
+
+| `type` | Fields | What to do |
+|---|---|---|
+| `send` | `chat`, `text`, maybe `reply`, `again` | Send the text. With `reply`, in that thread |
+| `typing` | `chat` | Show that Dingo is typing, for about a minute. Only with `typing` |
+| `fetch` | `ref`, `path` | Save the file at `path` |
+| `contact` | `contact`, `name` | Add the person to the address book, and answer with `"added":true` if they weren't in it. Only with `contacts` |
+
+If `send` fails because nobody in the chat can be reached and trying again right
+away is no use, add `"code":"unreachable"`. Dingo then waits longer between
+attempts, and sets `again` on them so the connector can drop what it remembers.

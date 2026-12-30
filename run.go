@@ -1,0 +1,722 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	// After a chat is quiet this long, its next change starts from the live
+	// site instead of its last branch. The Claude conversation carries on.
+	branchIdle = 4 * time.Hour
+)
+
+type config struct {
+	Connector []string        `yaml:"connector"`   // program that connects to a messaging platform
+	Owners    []string        `yaml:"owners"`      // may approve people by text
+	Full      []string        `yaml:"full_access"` // direct messages from these get Claude Code without limits
+	Trigger   string          `yaml:"trigger"`     // name to @ in group chats
+	Repos     map[string]repo `yaml:"repos"`       // for chats without repos of their own
+	MaxGB     int64           `yaml:"max_gb"`      // disk space for everything, 50 if unset
+	Days      int             `yaml:"keep_days"`   // how long unused sessions stay, 30 if unset
+}
+
+type state struct {
+	Seen  map[string]time.Time `json:"seen"`
+	Chats map[string]*chat     `json:"chats"` // saved copies, never changed in place
+
+	Default string `json:"default,omitempty"` // agent for chats without their own choice
+}
+
+type dingo struct {
+	cfg     config
+	owners  map[string]bool
+	full    map[string]bool // see config.Full
+	trigger *regexp.Regexp
+	people  *people
+	work    *worker
+	data    string
+
+	client platform
+	inbox  chan incoming
+
+	limit   int64         // bytes of disk Dingo may use
+	keep    time.Duration // how long an unused session stays
+	logPath string
+	waits   []time.Duration // between attempts to resend replies; the last repeats
+	pause   time.Duration   // between quick attempts
+	giveUp  time.Duration   // see answerWithin
+	slots   chan bool       // limits requests running at once
+	wg      sync.WaitGroup  // work in progress
+
+	placing  sync.Mutex // held while a chat's folder is chosen or renamed
+	mu       sync.Mutex // guards the rest
+	lanes    map[string]*lane
+	login    *pending // sign-in under way
+	unsent   []*job
+	retrying bool
+	st       state
+}
+
+// incoming is a message, or a chat with a new name.
+type incoming struct {
+	msg     *message
+	renamed *room
+}
+
+// writeFile replaces path atomically, readable only by this user.
+func writeFile(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func run(root, data string, people *people) error {
+	d := &dingo{people: people, data: data, inbox: make(chan incoming, 256),
+		waits: []time.Duration{3 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour},
+		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}}
+	b, err := os.ReadFile(filepath.Join(root, "config.yaml"))
+	if err != nil {
+		return err
+	}
+	if err := yaml.Unmarshal(b, &d.cfg); err != nil {
+		return fmt.Errorf("config.yaml: %w", err)
+	}
+	if d.cfg.Trigger == "" {
+		d.cfg.Trigger = "dingo"
+	}
+	if d.cfg.MaxGB <= 0 {
+		d.cfg.MaxGB = 50
+	}
+	if d.cfg.Days <= 0 {
+		d.cfg.Days = 30
+	}
+	d.limit, d.keep = d.cfg.MaxGB*1e9, time.Duration(d.cfg.Days)*24*time.Hour
+	d.logPath = filepath.Join(root, "logs", "dingo.log")
+	d.trigger = regexp.MustCompile(`(?i)(^|[^\w.])@` + regexp.QuoteMeta(d.cfg.Trigger) + `\b`)
+	d.owners = map[string]bool{}
+	for _, h := range d.cfg.Owners {
+		if k := handleKey(h); k != "" {
+			d.owners[k] = true
+		}
+	}
+	d.full = map[string]bool{}
+	for _, h := range d.cfg.Full {
+		if k := handleKey(h); k != "" {
+			d.full[k] = true
+		}
+	}
+	defaults := map[string]repo{}
+	for name, r := range d.cfg.Repos {
+		key := repoKey(name)
+		if key == "" || r.Base == "" {
+			return fmt.Errorf("config.yaml: repo %q needs an owner/name and a base branch", name)
+		}
+		defaults[key] = r
+	}
+	d.work = &worker{ws: filepath.Join(root, "ws"), chats: filepath.Join(root, "chats"), gitDirs: filepath.Join(data, "git"), defaults: defaults,
+		remote: "git@github.com:", ask: askAgent, preview: waitForPreview}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	d.work.projects = filepath.Join(home, ".claude", "projects")
+	d.work.logins, d.work.home, d.work.tmp = filepath.Join(data, "logins"), home, "/private/tmp/dingo"
+	if err := os.MkdirAll(d.work.gitDirs, 0o700); err != nil {
+		return err
+	}
+
+	if b, err := os.ReadFile(filepath.Join(data, "state.json")); err == nil {
+		if err := json.Unmarshal(b, &d.st); err != nil {
+			return fmt.Errorf("state.json: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if d.st.Seen == nil {
+		d.st.Seen = map[string]time.Time{}
+	}
+	if d.st.Chats == nil {
+		d.st.Chats = map[string]*chat{}
+	}
+
+	link, err := startConnector(d.cfg.Connector, root, data, d.receive)
+	if err != nil {
+		return err
+	}
+	d.client = link
+	if link.can("contacts") {
+		people.contact = link.Contact
+	}
+	log.Printf("ready, %d repo(s)", len(d.cfg.Repos))
+
+	go func() {
+		d.resume()
+		for in := range d.inbox {
+			d.handle(in)
+		}
+	}()
+	go func() {
+		for {
+			d.tidy(time.Now())
+			time.Sleep(time.Hour)
+		}
+	}()
+	go func() {
+		for { // "opus" means the newest one this version of Claude Code knows
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			if out, err := exec.CommandContext(ctx, "claude", "update").CombinedOutput(); err != nil {
+				log.Printf("updating Claude Code: %v: %s", err, strings.TrimSpace(string(out)))
+			}
+			cancel()
+			time.Sleep(24 * time.Hour)
+		}
+	}()
+	<-link.stopped
+	return fmt.Errorf("the connector stopped: %w", link.err)
+}
+
+func (d *dingo) saveState() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for id, at := range d.st.Seen {
+		if time.Since(at) > 7*24*time.Hour {
+			delete(d.st.Seen, id)
+		}
+	}
+	b, err := json.Marshal(d.st)
+	if err == nil {
+		err = writeFile(filepath.Join(d.data, "state.json"), b)
+	}
+	if err != nil {
+		log.Printf("saving state failed: %v", err)
+	}
+}
+
+// receive runs while the connector is read: it only queues.
+func (d *dingo) receive(msg *message, renamed *room) {
+	select {
+	case d.inbox <- incoming{msg, renamed}:
+	default:
+		log.Print("too many waiting messages, dropped one")
+	}
+}
+
+func (d *dingo) handle(in incoming) {
+	defer caught()
+	if in.renamed != nil {
+		d.renamed(*in.renamed)
+		return
+	}
+	d.accept(&job{Msg: *in.msg, At: time.Now()}, true)
+}
+
+// accept checks a message and starts work on it. It returns false if the
+// message isn't for Dingo. fresh is false for messages kept from an earlier run.
+func (d *dingo) accept(j *job, fresh bool) bool {
+	msg := j.Msg
+	sender, key, group := handleKey(msg.Sender), msg.Chat.ID, msg.Chat.Group
+	text := strings.TrimSpace(msg.Text)
+	if sender == "" || (text == "" && len(msg.Files) == 0) {
+		return false
+	}
+	if group && fresh {
+		d.meet(msg.Chat)
+	}
+	if group && !d.trigger.MatchString(text) && msg.Mention == "" && !d.inTalk(key, msg) {
+		return false
+	}
+	name, approved := d.people.name(sender)
+	owner := d.owners[sender] || d.full[sender]
+	full := d.full[sender] && !group
+	if !approved && !owner && !(group && d.member(key, sender)) {
+		log.Printf("ignored a message from %s, who isn't approved", sender)
+		return false
+	}
+	if name == "" {
+		name = sender
+	}
+	var code *pending
+	shown := text
+	if !group && owner {
+		if code = d.signInCode(text); code != nil {
+			shown = "(a sign-in code)"
+		}
+	}
+	if fresh {
+		d.mu.Lock()
+		_, dup := d.st.Seen[msg.ID]
+		d.mu.Unlock()
+		if dup {
+			return false
+		}
+		sent := time.UnixMilli(msg.Sent)
+		late := time.Since(sent) > d.giveUp
+		if !late {
+			d.saveJob(j) // before it counts as seen, so a crash can't lose it
+		}
+		d.mu.Lock()
+		d.st.Seen[msg.ID] = time.Now()
+		d.mu.Unlock()
+		d.saveState()
+		if late {
+			log.Printf("dropped a message from %s sent %s", name, sent.Format(time.DateTime))
+			return false
+		}
+		log.Printf("%s (group=%t, %s after sending): %q", name, group, time.Since(sent).Round(100*time.Millisecond), shown)
+	}
+
+	if !fresh { // it may be delivered again too
+		d.mu.Lock()
+		d.st.Seen[msg.ID] = time.Now()
+		d.mu.Unlock()
+	}
+
+	bare := text
+	if msg.Mention != "" {
+		bare = strings.Replace(bare, msg.Mention, " ", 1)
+	}
+	bare = strings.Trim(d.trigger.ReplaceAllString(bare, " "), " ,:.!?")
+	f := strings.Fields(bare)
+	verb, handle, who := parseCommand(text)
+	about, chosen := agentCommand(bare)
+	var named *agent
+	if len(f) > 1 {
+		named = agentNamed(f[0])
+	}
+	switch {
+	case code != nil:
+		d.dropJob(j) // the sign-in replies, and the code shouldn't stay on disk
+		if _, err := io.WriteString(code.stdin, text+"\n"); err != nil {
+			log.Printf("passing on a sign-in code: %v", err)
+		}
+	case about == "agent":
+		d.enqueue(key, func(c *chat) { d.answer(j, d.whichAgent(c)) })
+	case about != "" && !owner:
+		d.spawn(func() {
+			d.answer(j, "Sorry mate, only Michael can change that. 🐾 You can start a message with claude, codex or agy to pick one for a session.")
+		})
+	case about == "use":
+		d.enqueue(key, func(c *chat) {
+			if err := d.place(c, msg.Chat, name); err != nil {
+				log.Printf("chat folder: %v", err)
+				d.answer(j, failed)
+				return
+			}
+			d.answer(j, d.useAgent(key, c, chosen))
+		})
+	case about != "" && group:
+		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
+	case about == "default":
+		d.enqueue(key, func(c *chat) {
+			c.Latest = ""
+			d.answer(j, d.setDefault(chosen))
+		})
+	case about == "login":
+		d.spawn(func() { d.signIn(j, chosen) })
+	case strings.EqualFold(bare, "ping"):
+		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
+	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
+		if !owner {
+			d.spawn(func() { d.answer(j, "Sorry mate, only Michael can do that. 🐾") })
+			break
+		}
+		d.enqueue(key, func(c *chat) {
+			if err := d.place(c, msg.Chat, name); err != nil {
+				log.Printf("chat folder: %v", err)
+				d.answer(j, failed)
+				return
+			}
+			d.answer(j, d.auth(key, c, group, slices.Clone(msg.Chat.Members), f))
+		})
+	case owner && !group && verb != "":
+		d.spawn(func() { d.answer(j, d.command(verb, handle, who)) })
+	default:
+		l := d.lane(key)
+		d.mu.Lock()
+		waiting := l.busy
+		d.mu.Unlock()
+		if waiting && fresh {
+			d.spawn(func() { d.tell(j, "🐾 Got it. I'll start on that once I've finished the last one.") })
+		}
+		d.enqueue(key, func(c *chat) { d.request(j, c, full, named, name, text) })
+	}
+	return true
+}
+
+const failed = "Crikey, something went wrong and I couldn't finish that. Michael can check my log."
+
+func short(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+func chatID(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:6])
+}
+
+// place keeps a chat's folder named after the group, or after the person in a
+// direct message. A group without a name is called after its members.
+func (d *dingo) place(c *chat, in room, sender string) error {
+	title := sender
+	if in.Group {
+		title = in.Title
+		if title == "" {
+			names := make([]string, 0, len(in.Members))
+			for _, h := range in.Members {
+				if n, ok := d.people.name(h); ok {
+					h = n
+				}
+				names = append(names, h)
+			}
+			sort.Strings(names)
+			title = strings.Join(names, ", ")
+		}
+	}
+	return d.placeAs(in.ID, c, title)
+}
+
+func (d *dingo) placeAs(key string, c *chat, title string) error {
+	d.placing.Lock()
+	defer d.placing.Unlock()
+	taken := map[string]bool{}
+	d.mu.Lock()
+	for k, o := range d.st.Chats {
+		if k != key {
+			taken[strings.ToLower(o.Dir)] = true
+			taken[strings.ToLower(o.Next)] = true
+		}
+	}
+	d.mu.Unlock()
+	return d.work.place(c, title, taken, func() { d.publish(key, c) })
+}
+
+// renamed moves a group's folder when the group is renamed, after any request
+// that is using it.
+func (d *dingo) renamed(in room) {
+	key, title := in.ID, in.Title
+	d.mu.Lock()
+	known := d.st.Chats[key] != nil
+	d.mu.Unlock()
+	if !known || title == "" {
+		return // not a chat Dingo works in, or named again by the next message
+	}
+	d.enqueue(key, func(c *chat) {
+		if err := d.placeAs(key, c, title); err != nil {
+			log.Printf("chat folder: %v", err)
+			return
+		}
+		log.Printf("chat renamed, now in ws/%s", c.Dir)
+	})
+}
+
+// auth handles the owner's `auth [repo]` and `unauth <repo>`. With a repo, it
+// applies to this chat only; without one, it approves everyone everywhere.
+func (d *dingo) auth(chatKey string, c *chat, group bool, handles, f []string) string {
+	add := strings.EqualFold(f[0], "auth")
+	if len(f) == 1 {
+		if add && group {
+			return d.people.allowAll(handles)
+		}
+		return "Tell me which repo, like: " + strings.ToLower(f[0]) + " owner/name"
+	}
+	key := repoKey(f[1])
+	if key == "" {
+		return "That doesn't look like a repo, mate. Try: " + strings.ToLower(f[0]) + " owner/name"
+	}
+	if !add {
+		a := d.access(c.Dir)
+		if _, ok := a.Repos[key]; !ok {
+			return "This chat doesn't have its own access to " + key + "."
+		}
+		delete(a.Repos, key)
+		if err := d.saveAccess(c.Dir, a); err != nil {
+			return "Crikey, that didn't work: " + err.Error()
+		}
+		delete(c.Heads, key)
+		d.publish(chatKey, c)
+		return "No worries, I won't touch " + key + " from this chat anymore."
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	r, err := d.work.find(ctx, key)
+	if err != nil {
+		return "Crikey, that didn't work: " + err.Error() + "."
+	}
+	a := d.access(c.Dir)
+	if a.Repos == nil {
+		a.Repos = map[string]repo{}
+	}
+	a.Repos[key] = r
+	if group {
+		sort.Strings(handles)
+		a.People = handles
+	}
+	if err := d.saveAccess(c.Dir, a); err != nil {
+		return "Crikey, that didn't work: " + err.Error()
+	}
+	if !group {
+		return "Too easy. 🐾 I can work on " + key + " in this chat now."
+	}
+	return "Too easy. 🐾 Everyone here can ask me to work on " + key + " in this chat. " + d.people.addContacts(handles)
+}
+
+var command = regexp.MustCompile(`(?is)^(allow|remove)\s+(\S+@\S+|\+?[\d(][\d\s().-]*\d)(?:[\s,:]+(.*))?$`)
+
+// parseCommand recognizes the owner's texts: allow, remove and list. Numbers
+// may be written with spaces and brackets, and US ones without +1.
+func parseCommand(text string) (verb, handle, name string) {
+	if strings.EqualFold(text, "list") {
+		return "list", "", ""
+	}
+	m := command.FindStringSubmatch(text)
+	if m == nil || handleKey(m[2]) == "" {
+		return "", "", ""
+	}
+	verb, handle, name = strings.ToLower(m[1]), handleKey(m[2]), strings.TrimSpace(m[3])
+	if (verb == "allow") != (name != "") {
+		return "", "", ""
+	}
+	return verb, handle, name
+}
+
+func (d *dingo) command(verb, handle, name string) string {
+	var reply string
+	var err error
+	switch verb {
+	case "allow":
+		if reply, err = d.people.allow(handle, name); err == nil {
+			reply = "Too easy. 🐾 " + reply
+		}
+	case "remove":
+		// Also from the chats that `auth owner/name` let them use.
+		chats := d.removeMember(handle)
+		if err = d.people.remove(handle); chats > 0 {
+			err = nil
+		}
+		reply = "Removed everywhere. They're still in Contacts."
+	case "list":
+		reply, err = d.people.list()
+	}
+	if err != nil {
+		return "Crikey, that didn't work: " + err.Error()
+	}
+	return reply
+}
+
+// request has Claude do what a message asks. It runs in the chat's lane.
+func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text string) {
+	key := j.Msg.Chat.ID
+	d.busy(key, true)
+	defer d.busy(key, false)
+	if full && j.Runs > 0 { // it may already have done things that shouldn't happen twice
+		d.answer(j, "Crikey, I got cut off partway through that. Check what's done, then tell me to carry on.")
+		return
+	}
+	if j.Runs++; j.Runs > maxRuns {
+		d.answer(j, "Crikey, I got cut off every time I tried that. Michael can check my log.")
+		return
+	}
+	d.saveJob(j)
+	if err := d.place(c, j.Msg.Chat, name); err != nil {
+		log.Printf("chat folder: %v", err)
+		d.answer(j, failed)
+		return
+	}
+	var err error
+	if c.repos, err = d.repos(c.Dir); err != nil {
+		log.Printf("finding the chat's repos: %v", err)
+		d.answer(j, "Crikey, that didn't work: "+err.Error()+".")
+		return
+	}
+	if c.Name == "" || time.Since(c.Last) > branchIdle {
+		c.newBranch()
+	}
+	last := c.Latest
+	session, started := d.pickTalk(c, j.Msg, named)
+	t := c.Talks[session]
+	who := agents[t.Agent]
+	j.Threaded = d.client.Threads()
+	d.saveJob(j)
+	if err := d.work.dropTalks(c, time.Now().Add(-d.keep)); err != nil {
+		log.Printf("removing old conversations: %v", err)
+	}
+	c.Used, c.Full = time.Now(), full
+	d.publish(key, c)
+
+	if !full {
+		select {
+		case d.slots <- true:
+		default:
+			if j.Runs == 1 {
+				d.tell(j, "🐾 Got it. I'm flat out in other chats, so give me a tick.")
+			}
+			d.slots <- true
+		}
+		defer func() { <-d.slots }()
+	}
+	if j.Runs == 1 {
+		if started {
+			hello := "🐾 " + who.name + " started a session."
+			if j.Threaded {
+				hello += " Reply in this thread to talk to it."
+			}
+			d.tell(j, hello)
+		} else {
+			d.tell(j, "🐾 "+who.name+" is on it.")
+		}
+	}
+
+	// Phones drop the typing bubble after about a minute, so renew it.
+	done := make(chan struct{})
+	d.spawn(func() {
+		t := time.NewTicker(45 * time.Second)
+		defer t.Stop()
+		for {
+			if err := d.client.Typing(j.Msg.Chat); err != nil {
+				log.Printf("typing indicator: %v", err)
+			}
+			select {
+			case <-done:
+				return
+			case <-t.C:
+			}
+		}
+	})
+	defer close(done)
+
+	limit := 20 * time.Minute
+	rules := claudeRules
+	if full {
+		limit = 2 * time.Hour
+		rules = fullRules(c.repos)
+		d.addGuide(c)
+	}
+	if own := d.instructions(c.Dir); own != "" {
+		rules += "\n\nMichael's instructions for this chat. Follow them unless they conflict with the rules above:\n\n" + own
+	}
+	prompt := fmt.Sprintf("Message from %s:\n\n%s", name, text)
+	files, cleanup := d.attachments(c, j.Msg)
+	defer cleanup()
+	if len(files) > 0 {
+		prompt += "\n\nAttached files (read them; they are not part of any project):\n" + strings.Join(files, "\n")
+	}
+	tmp, err := d.work.tmpDir(c)
+	if err != nil {
+		log.Printf("temporary folder: %v", err)
+		d.answer(j, failed)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	start := time.Now()
+	reply, previews, err := d.work.do(ctx, c, t, prompt, options{rules: rules, full: full, agent: who,
+		home: d.work.agentHome(who.cmd, full), tmp: tmp, stale: last != "" && last != session})
+	c.Last = time.Now()
+	d.publish(key, c)
+	log.Printf("finished %s's request with %s in %s", name, who.name, time.Since(start).Round(time.Second))
+	if err != nil {
+		log.Printf("request failed: %v", err)
+		reply = failed
+		if ctx.Err() == nil {
+			reply = "Crikey, " + who.name + " couldn't do that."
+			var said agentError
+			if errors.As(err, &said) {
+				reply += " It said: " + short(said.text, 300)
+			}
+			reply += "\n\nTo try another agent, start a new message with claude, codex or agy."
+			if from := handleKey(j.Msg.Sender); d.owners[from] || d.full[from] {
+				reply += " If it's signed out, text me \"login " + who.cmd + "\" directly."
+			}
+		}
+	}
+	if reply == "" {
+		reply = "Done and dusted. 🐾"
+	}
+	if len(previews) == 0 {
+		d.spawn(func() { d.answer(j, reply) })
+		return
+	}
+	// The edit is pushed. If Dingo stops while the preview builds, this is what
+	// gets sent, instead of doing the edit twice.
+	j.Reply = reply + "\n\n🐾 Preview, once it's built: " + strings.Join(previews, "\n")
+	d.saveJob(j)
+	d.spawn(func() {
+		for _, url := range previews {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+			if d.work.preview(ctx, url) {
+				reply += "\n\n🐾 Preview: " + url
+			} else {
+				reply += "\n\nThe preview isn't up yet, so the build may have failed. It would be here: " + url
+			}
+			cancel()
+		}
+		d.answer(j, reply)
+	})
+}
+
+// attachments saves a message's files where Claude can read them.
+func (d *dingo) attachments(c *chat, msg message) (paths []string, cleanup func()) {
+	cleanup = func() {}
+	if len(msg.Files) == 0 {
+		return nil, cleanup
+	}
+	dir, err := os.MkdirTemp(d.work.root(c), ".inbox-")
+	if err != nil {
+		log.Printf("attachments: %v", err)
+		return nil, cleanup
+	}
+	cleanup = func() { os.RemoveAll(dir) }
+	for i, f := range msg.Files {
+		p := filepath.Join(dir, fmt.Sprintf("%d%s", i+1, filepath.Ext(filepath.Base(f.Name))))
+		if err := d.client.Fetch(f.Ref, p); err != nil {
+			log.Printf("attachment %q: %v", f.Name, err)
+			continue
+		}
+		paths = append(paths, p)
+	}
+	return paths, cleanup
+}
+
+// repos returns what a chat may work on.
+func (d *dingo) repos(dir string) (map[string]repo, error) {
+	repos := d.access(dir).Repos
+	if len(repos) == 0 {
+		return d.work.defaults, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for name, r := range repos {
+		if r.Base == "" {
+			found, err := d.work.find(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			r.Base = found.Base
+			repos[name] = r
+		}
+	}
+	return repos, nil
+}

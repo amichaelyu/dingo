@@ -1,0 +1,48 @@
+# Dingo
+
+An assistant you text. It runs Claude Code, Codex or Antigravity on GitHub repos
+and answers with the result, and with a preview link if it changed something.
+
+It works on any messaging platform that has a [connector](docs/connectors.md).
+
+## Setup
+
+Dingo runs on a Mac, from one folder:
+
+```
+bin/dingo         ./build.sh, then copy dist/dingo
+bin/...           the connector
+config.yaml
+```
+
+```yaml
+connector: [bin/my-connector, run]
+owners: ["+15551234567"]        # may approve people and change settings
+full_access: ["+15551234567"]   # their direct messages get an agent without limits
+trigger: dingo                  # @dingo in groups
+max_gb: 50
+repos:
+  owner/name:
+    base: main
+    preview: https://{branch}.example.pages.dev   # optional
+```
+
+Start it with `bin/dingo run`. It needs `git` with access to the repos, and the
+agents: `claude`, `codex`, `agy`.
+
+## Use
+
+- `@dingo fix the header` starts a session, which gets its own thread. Replies
+  there go to it.
+- `@dingo codex fix the header` picks the agent for that session.
+- Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and
+  `login codex` signs in. `allow <number> <name>`, `remove <number>` and `list`
+  manage who may ask; `auth owner/name` gives a group its own repo.
+
+## Safety
+
+Agents never stop to ask for permission. Outside the direct messages of someone
+with full access, a macOS sandbox sets the limits instead: the chat's folder, a
+temporary folder of its own, and the public internet. `sandbox.sb` has the rules
+for Claude and Antigravity. Codex applies the same ones in its own sandbox, see
+`codexAsk` in `agents.go`. Dingo does the git work itself, outside.

@@ -1,0 +1,47 @@
+(version 1)
+; What Claude and Antigravity may do in chats without full access: work in the
+; chat's folder, and use the public internet through Dingo's proxy, which refuses
+; private addresses. Nothing else.
+(deny default)
+(allow process-fork)
+(allow process-exec (literal (param "CLI")) (subpath "/bin") (subpath "/usr/bin") (subpath "/opt/homebrew")
+  (subpath (param "WORK")) (subpath (param "TMP"))) ; packages bring their own programs
+(allow process-info* (target same-sandbox))
+(allow signal (target same-sandbox))
+(allow sysctl-read)
+(allow pseudo-tty)
+(allow ipc-posix-sem)
+(allow file-read-metadata)
+(allow file-read* file-test-existence
+  (literal "/") (literal "/etc") (literal "/var") (literal "/tmp")
+  (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev")
+  (subpath "/Library/Apple") (subpath "/private/etc/ssl") (literal "/private/etc/localtime")
+  (literal "/private/etc/passwd") (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf")
+  (subpath "/private/var/db/timezone") (subpath "/private/var/db/dyld") (subpath "/private/var/select"))
+; These sit inside the folders above but hold installed programs and user data.
+(deny file-read-data (subpath "/usr/local") (subpath "/System/Volumes/Data"))
+(allow file-read* (literal (param "CLI"))
+  (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt")
+  (subpath "/opt/homebrew/lib") (subpath "/opt/homebrew/Frameworks") (subpath "/opt/homebrew/share")
+  (subpath "/opt/homebrew/etc/ca-certificates") (regex #"^/opt/homebrew/etc/openssl@[0-9.]+/openssl\.cnf$"))
+(allow file-write* file-ioctl
+  (literal "/dev/null") (literal "/dev/tty") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))
+(allow file-read* file-write* (subpath (param "WORK")) (subpath (param "TMP")))
+; The login is for the agent itself, not for commands it runs.
+(allow file-read* file-write* (require-all (subpath (param "HOME")) (process-path (param "CLI"))))
+(allow network-bind network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip (param "PROXY")))
+; Dingo runs git on this folder outside the sandbox, so nothing in it may
+; point elsewhere or change how git behaves. Package managers need links.
+(deny file-write-create (require-all (vnode-type SYMLINK) (subpath (param "WORK"))
+  (require-not (regex #"/(node_modules|\.venv|\.cache)/"))))
+(deny file-link)
+(deny file-write* (regex #"/\.[gG][iI][tT](/|$)"))
+; uv marks its cache with an empty file. If it is misused, see gitProfile.
+(allow file-write* (require-all (regex #"/\.cache/uv/sdists-v[0-9]+/\.git$") (require-not (vnode-type DIRECTORY))))
+; No Keychain, so logins are kept in files under HOME.
+(allow mach-lookup
+  (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent")
+  (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.logd") (global-name "com.apple.SystemConfiguration.configd"))
