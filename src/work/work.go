@@ -121,7 +121,7 @@ const texting = `- Your final answer is sent as a text message, so make it easy 
 const ClaudeRules = `You are Dingo. You answer messages from people who maintain the projects in this folder. Each project is in <owner>/<name>; read its README first.
 ` + voice + `
 - Make only the change asked for, and use any wording you are given exactly.
-- You can edit files, run commands, search the web and open web pages. When you finish, your edits are pushed to a new branch and a preview link is added to your reply, so don't mention branches, commits or links.
+- You can edit files, run commands, search the web and open web pages. When you finish, your edits are pushed and a preview link is added to your reply, so don't mention branches, commits or links. Until they are merged, further edits go to the same branch and link.
 - You can merge, undo, and work with pull requests, issues and branches for everyone here, so never say that you can't. End your answer with a separate line for what they ask. Dingo does it on GitHub, and the result is added to your reply. With several projects, put owner/name before the colon.
   MERGE puts the latest preview on the main branch, which makes it live, along with anything you change now.
   UNDO takes back the last merge made from this chat.
@@ -371,12 +371,19 @@ var lostTalk = regexp.MustCompile(`(?i)no conversation found|no rollout found|co
 
 var commitLine = regexp.MustCompile(`(?m)^\s*COMMIT:\s*(.+?)\s*$`)
 
+// Preview is a repo's preview, and what it should show.
+type Preview struct {
+	URL    string
+	repo   string
+	commit string // set if the address showed an earlier change before
+}
+
 // Result is what came of a request.
 type Result struct {
 	Reply    string
 	notes    map[string]string // repo -> a line for the reply
-	previews map[string]string // repo -> the address its preview will have
-	done     []string          // repos whose change is live, so its preview doesn't matter
+	previews map[string]Preview
+	done     []string // repos whose change is live, so its preview doesn't matter
 }
 
 func (r *Result) note(repo, line string) {
@@ -389,7 +396,7 @@ func (r *Result) note(repo, line string) {
 // Add puts a later result over this one.
 func (r *Result) Add(next Result) {
 	if r.notes == nil {
-		r.notes, r.previews = map[string]string{}, map[string]string{}
+		r.notes, r.previews = map[string]string{}, map[string]Preview{}
 	}
 	r.Reply = next.Reply
 	for _, name := range next.done {
@@ -407,11 +414,11 @@ func (r *Result) Text() string {
 	return strings.TrimSpace(text)
 }
 
-func (r *Result) Links() (urls []string) {
+func (r *Result) Links() (links []Preview) {
 	for _, name := range slices.Sorted(maps.Keys(r.previews)) {
-		urls = append(urls, r.previews[name])
+		links = append(links, r.previews[name])
 	}
-	return urls
+	return links
 }
 
 // Do has an agent do one request, and pushes what it changed.
@@ -482,7 +489,7 @@ func (w *Worker) Do(ctx context.Context, c *Chat, t *Talk, prompt string, o agen
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	res.notes, res.previews = map[string]string{}, map[string]string{}
+	res.notes, res.previews = map[string]string{}, map[string]Preview{}
 	for _, name := range names {
 		note, preview, err := w.push(ctx, c, name, summary)
 		if err != nil {
@@ -491,7 +498,7 @@ func (w *Worker) Do(ctx context.Context, c *Chat, t *Talk, prompt string, o agen
 		if note != "" {
 			res.notes[name] = note
 		}
-		if preview != "" {
+		if preview.URL != "" {
 			res.previews[name] = preview
 		}
 	}
@@ -517,32 +524,50 @@ func (w *Worker) Do(ctx context.Context, c *Chat, t *Talk, prompt string, o agen
 	return res, nil
 }
 
-// push commits any changes in a repo to a new branch. It returns a
-// line for the reply, or the address its preview will have.
-func (w *Worker) push(ctx context.Context, c *Chat, name, summary string) (note, preview string, err error) {
+// push commits any changes in a repo to the branch they build on, or a new one if that is merged
+// or there is none. It returns a line for the reply, or the preview it will have.
+func (w *Worker) push(ctx context.Context, c *Chat, name, summary string) (note string, preview Preview, err error) {
 	r := c.Repos[name]
 	if _, err := w.git(ctx, c, name, "add", "-A"); err != nil {
-		return "", "", err
+		return "", preview, err
 	}
 	changed, err := w.git(ctx, c, name, "diff", "--cached", "--name-only", "--no-renames")
 	if err != nil || changed == "" {
-		return "", "", err
+		return "", preview, err
 	}
 	// Workflow files run on GitHub with the repo's secrets as soon as they are pushed.
 	for _, f := range strings.Split(changed, "\n") {
 		if strings.HasPrefix(strings.Trim(f, `"`), ".github/") {
-			return "I didn't push this, because it changes GitHub workflow files. Someone needs to do that by hand.", "", nil
+			return "I didn't push this, because it changes GitHub workflow files. Someone needs to do that by hand.", preview, nil
 		}
 	}
 	if _, err := w.git(ctx, c, name, "commit", "-q", "--no-verify", w.Sign(ctx), "-m", c.credit(summary)); err != nil {
-		return "", "", err
+		return "", preview, err
 	}
-	branch, err := w.freeBranch(ctx, c, name, summary)
+	commit, err := w.git(ctx, c, name, "rev-parse", "HEAD")
 	if err != nil {
-		return "", "", err
+		return "", preview, err
 	}
-	if _, err := w.git(ctx, c, name, "push", "-q", "--no-verify", "--recurse-submodules=no", "origin", "HEAD:refs/heads/"+branch); err != nil {
-		return "", "", err
+	pushTo := func(branch string) error {
+		_, err := w.git(ctx, c, name, "push", "-q", "--no-verify", "--recurse-submodules=no", "origin", "HEAD:refs/heads/"+branch)
+		return err
+	}
+	branch := w.sameBranch(ctx, c, name)
+	if branch != "" {
+		if err := pushTo(branch); err != nil { // someone else pushed to it just now
+			log.Printf("pushing to %s again: %v", branch, err)
+			branch = ""
+		}
+	}
+	if branch != "" {
+		preview.commit = commit
+	} else {
+		if branch, err = w.freeBranch(ctx, c, name, summary); err != nil {
+			return "", preview, err
+		}
+		if err := pushTo(branch); err != nil {
+			return "", preview, err
+		}
 	}
 	if c.Heads == nil {
 		c.Heads = map[string]string{}
@@ -553,9 +578,10 @@ func (w *Worker) push(ctx context.Context, c *Chat, name, summary string) (note,
 	c.Heads[name], c.Ready[name] = branch, branch
 	log.Printf("pushed %s to %s: %s", name, branch, summary)
 	if r.Preview == "" {
-		return fmt.Sprintf("🐾 Changes: https://github.com/%s/compare/%s...%s", name, r.Base, branch), "", nil
+		return fmt.Sprintf("🐾 Changes: https://github.com/%s/compare/%s...%s", name, r.Base, branch), preview, nil
 	}
-	return "", strings.ReplaceAll(r.Preview, "{branch}", branch), nil
+	preview.URL, preview.repo = strings.ReplaceAll(r.Preview, "{branch}", branch), name
+	return "", preview, nil
 }
 
 // PreviewUp is whether the site answers. A password prompt (401) counts.

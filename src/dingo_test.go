@@ -445,17 +445,17 @@ func TestFollowUpsBuildOnTheLastBranch(t *testing.T) {
 	r.dm(owner, "first")
 	r.dm(owner, "second")
 	bs := r.branches(site)
-	if len(bs) != 3 || bs[1] != bs[0]+"-2" {
+	if len(bs) != 2 || bs[1] != "main" {
 		t.Fatalf("branches: %v", bs)
 	}
-	if got := r.hub(site, "show", bs[1]+":page.md"); got != "live\nmore\nmore" {
+	if got := r.hub(site, "show", bs[0]+":page.md"); got != "live\nmore\nmore" {
 		t.Fatalf("follow-up has %q", got)
 	}
 	if r.calls[1].resume != "conv-1" {
 		t.Fatal("the follow-up didn't continue the conversation")
 	}
 	// Once merged, or after a quiet spell, work starts from the live site.
-	r.hub(site, "update-ref", "refs/heads/main", bs[1])
+	r.hub(site, "update-ref", "refs/heads/main", bs[0])
 	r.dm(owner, "third")
 	for _, l := range r.lanes {
 		l.c.Last = time.Now().Add(-branchIdle - time.Minute)

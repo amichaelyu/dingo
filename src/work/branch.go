@@ -46,6 +46,47 @@ func branchName(summary string) string {
 	return name
 }
 
+// sameBranch is the branch that the last commit continues, or empty.
+func (w *Worker) sameBranch(ctx context.Context, c *Chat, name string) string {
+	branch := c.Heads[name]
+	if branch == "" {
+		return ""
+	}
+	parent, err := w.git(ctx, c, name, "rev-parse", "HEAD^")
+	if err != nil {
+		return ""
+	}
+	// prepare starts elsewhere once the branch is merged or gone.
+	if tip, err := w.git(ctx, c, name, "rev-parse", "-q", "--verify", "origin/"+branch); err != nil || tip != parent {
+		return ""
+	}
+	return branch
+}
+
+// Shows waits until a preview shows its change. The address of one that was there before answers
+// all along, so for that it goes by what the host reports to GitHub about the commit.
+func (w *Worker) Shows(ctx context.Context, p Preview) bool {
+	if p.commit == "" || w.Gh == nil {
+		return w.Preview(ctx, p.URL)
+	}
+	for {
+		out, err := w.Gh(ctx, "api", "repos/"+p.repo+"/commits/"+p.commit+"/check-runs", "--jq", `.check_runs[] | select(.conclusion == "success") | .output.summary`)
+		if err != nil {
+			log.Printf("looking for the preview of %s: %v", p.repo, err)
+		} else if strings.Contains(out, p.URL) {
+			return w.Preview(ctx, p.URL)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// Updates is whether the preview's address showed an earlier change before.
+func (p Preview) Updates() bool { return p.commit != "" }
+
 // freeBranch is a branch name for a change that nothing uses yet. A preview
 // can outlive its branch, and would pass for the new one.
 func (w *Worker) freeBranch(ctx context.Context, c *Chat, name, summary string) (string, error) {

@@ -31,7 +31,7 @@ import (
 const (
 	// After a chat is quiet this long, its next change starts from the live
 	// site instead of its last branch. The Claude conversation carries on.
-	branchIdle = 4 * time.Hour
+	branchIdle = 7 * 24 * time.Hour
 )
 
 type config struct {
@@ -834,14 +834,20 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	}
 	// The edit is pushed. If Dingo stops while the preview builds, this is what
 	// gets sent, instead of doing the edit twice.
-	d.settle(j, reply+"\n\n🐾 Preview, once it's built: "+strings.Join(previews, "\n")+question)
+	var urls []string
+	for _, p := range previews {
+		urls = append(urls, p.URL)
+	}
+	d.settle(j, reply+"\n\n🐾 Preview, once it's built: "+strings.Join(urls, "\n")+question)
 	d.spawn(func() {
-		for _, url := range previews {
+		for _, p := range previews {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
-			if d.work.Preview(ctx, url) {
-				reply += "\n\n🐾 Preview: " + url
+			if d.work.Shows(ctx, p) {
+				reply += "\n\n🐾 Preview: " + p.URL
+			} else if p.Updates() {
+				reply += "\n\nI can't tell if the new version is up yet, so the preview may still show the one before: " + p.URL
 			} else {
-				reply += "\n\nThe preview isn't up yet, so the build may have failed. It would be here: " + url
+				reply += "\n\nThe preview isn't up yet, so the build may have failed. It would be here: " + p.URL
 			}
 			cancel()
 		}

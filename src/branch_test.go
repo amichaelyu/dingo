@@ -61,10 +61,10 @@ func TestCommitsSayWhoAsked(t *testing.T) {
 	const line = "Requested-by: Robin"
 	r.answering("one", "Changed.\nCOMMIT: New page")
 	r.group("G", "Web", robin, "@dingo change it")
-	has(t, r.hub(site, "log", "-1", "--format=%B", "new-page"), line)
+	has(t, r.hub(site, "log", "-1", "--format=%B", "old-page"), line)
 	r.answering("", "Sure.\nMERGE")
 	r.group("G", "Web", robin, "@dingo merge it")
-	has(t, last(), "Merge new-page\n\n"+line)
+	has(t, last(), "Merge old-page\n\n"+line)
 	r.answering("", "Sure.\nUNDO")
 	r.group("G", "Web", robin, "@dingo undo that")
 	has(t, last(), line)

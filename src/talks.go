@@ -111,6 +111,7 @@ func (d *dingo) startOver(key string, c *work.Chat, group bool) string {
 	} else {
 		c.Latest = ""
 	}
+	c.NewBranch()
 	d.publish(key, c)
 	return "Fresh start. 🐾 What's next?"
 }

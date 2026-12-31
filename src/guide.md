@@ -57,6 +57,8 @@ session. {owner} can also text these; suggest them rather than editing files:
 
 - `codex` or `use codex`: the agent for this chat. `use default` undoes it.
 - `default codex`, only here: the agent for chats without their own.
+- `new`: starts over, and the next change gets a branch of its own. Until then, or
+  until they are merged, all changes in a chat share one branch and preview link.
 - `merge`: puts the latest preview on the main branch. Anyone who may ask for
   changes in a chat may do that.
 - `stop`: ends the request that is running in a chat. Nothing else does: there is no
