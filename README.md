@@ -5,6 +5,7 @@ You text, your group chat texts.\
 Full computer tool access and sandboxing for group chats.\
 No more weird dependency errors from cloud envs or missing tools.\
 It's your setup, it's gonna work.\
+The harness breaks, well it can fix itself too and auto update.\
 Model agnostic, harness agnostic, add whatever you want.\
 Works with Claude Code, Codex, and Antigravity.
 
