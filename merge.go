@@ -55,7 +55,7 @@ func (w *worker) merge(ctx context.Context, c *chat, name string) (note string, 
 		if _, err := w.git(ctx, c, name, "checkout", "-q", "-f", "--detach", "origin/"+base); err != nil {
 			return "", false, err
 		}
-		if _, err := w.git(ctx, c, name, "merge", "-q", "--no-ff", "--no-verify", "--no-gpg-sign", "-m", "Merge "+branch, "origin/"+branch); err != nil {
+		if _, err := w.git(ctx, c, name, "merge", "-q", "--no-ff", "--no-verify", w.sign(ctx), "-m", c.credit("Merge "+branch), "origin/"+branch); err != nil {
 			log.Printf("merging: %v", err)
 			w.git(ctx, c, name, "merge", "--abort")
 			delete(c.Heads, name) // the next request starts from the live version

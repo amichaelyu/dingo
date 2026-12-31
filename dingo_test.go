@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -174,7 +175,7 @@ func newBareRig(t *testing.T, tmp string, repos map[string]repo) *rig {
 		giveUp:  answerWithin,
 		slots:   make(chan bool, maxParallel),
 		lanes:   map[string]*lane{},
-		asked:   map[string]question{},
+		asked:   map[string]askedBy{},
 		refused: map[string]time.Time{},
 		quiet:   time.Minute,
 		people: &people{path: filepath.Join(tmp, "allowed.yaml"), contact: func(name, handle string) (bool, error) {
@@ -277,7 +278,16 @@ func (r *rig) hub(name string, args ...string) string {
 }
 
 func (r *rig) branches(name string) []string {
-	return strings.Fields(r.hub(name, "for-each-ref", "--format=%(refname:short)", "refs/heads"))
+	bs := strings.Fields(r.hub(name, "for-each-ref", "--format=%(refname:short)", "refs/heads"))
+	slices.SortStableFunc(bs, func(a, b string) int { // main last
+		if a == "main" && b != "main" {
+			return 1
+		} else if b == "main" && a != "main" {
+			return -1
+		}
+		return 0
+	})
+	return bs
 }
 
 func has(t *testing.T, got, want string) {
@@ -428,7 +438,7 @@ func TestEditIsPushedToABranch(t *testing.T) {
 		return "Fetched it!\nCOMMIT: Change the page"
 	}
 	got := r.dm(owner, "change it")
-	has(t, got, "https://dingo-")
+	has(t, got, "https://")
 	if strings.Contains(got, "COMMIT") {
 		t.Fatalf("commit line was sent: %q", got)
 	}
@@ -744,7 +754,7 @@ func TestAPushedEditIsNotRepeatedAfterARestart(t *testing.T) {
 	if len(r.calls) != 1 || len(r.branches(site)) != 2 {
 		t.Fatalf("%d Claude runs, branches %v", len(r.calls), r.branches(site))
 	}
-	has(t, strings.Join(r.sent(), ""), "Fetched it!\n\n🐾 Preview, once it's built: https://dingo-")
+	has(t, strings.Join(r.sent(), ""), "Fetched it!\n\n🐾 Preview, once it's built: https://")
 }
 
 // used sets when a chat was last used and gives it a conversation of n bytes.

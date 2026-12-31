@@ -38,12 +38,14 @@ agents: `claude`, `codex`, `agy`.
 - `@dingo merge` puts the latest preview on the main branch. Anyone who may ask for
   changes may do that.
 - Texts sent right after one another count as one request and get one answer.
+- Dingo notes down key details of each chat for later sessions. `@dingo memory`
+  shows them and `@dingo forget 3` removes one.
 - Replying to any message of an older session goes back to it.
 - 🐾 on a message means Dingo is on it, ✅ that it is done and ⚠️ that it failed.
 - `@dingo codex fix the header` picks the agent for that session.
 - Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and
   `login codex` signs in. `allow <number> <name>`, `remove <number>` and `list`
-  manage who may ask; `auth owner/name` gives a group its own repo.
+  manage who may ask, `name <number> <name>` only says what to call someone; `auth owner/name` gives a group its own repo.
 
 ## Safety
 

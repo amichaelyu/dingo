@@ -17,6 +17,7 @@ import (
 //
 //	AGENTS.md    extra instructions for the agent in this chat
 //	access.yaml  the repos it may work on, and who may ask
+//	memory.md    key details its agents noted down, see memory.go
 //	people.yaml  who is in the chat, written by Dingo
 
 // access is a chat's access.yaml. With repos in it, the chat works on those

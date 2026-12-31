@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +73,7 @@ type dingo struct {
 	placing  sync.Mutex // held while a chat's folder is chosen or renamed
 	mu       sync.Mutex // guards the rest
 	lanes    map[string]*lane
-	asked    map[string]question  // by chat, until the next message there
+	asked    map[string]askedBy   // by chat, until the next message there
 	refused  map[string]time.Time // by chat, when Dingo last told someone they aren't approved
 	login    *pending             // sign-in under way
 	unsent   []*job
@@ -98,7 +99,7 @@ func writeFile(path string, b []byte) error {
 func run(root, data string, people *people) error {
 	d := &dingo{people: people, data: data, inbox: make(chan incoming, 256),
 		waits: []time.Duration{3 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour},
-		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}, asked: map[string]question{}, refused: map[string]time.Time{}, quiet: quietFor, settles: settleFor, together: sameGo}
+		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}, asked: map[string]askedBy{}, refused: map[string]time.Time{}, quiet: quietFor, settles: settleFor, together: sameGo}
 	b, err := os.ReadFile(filepath.Join(root, "config.yaml"))
 	if err != nil {
 		return err
@@ -139,7 +140,7 @@ func run(root, data string, people *people) error {
 		defaults[key] = r
 	}
 	d.work = &worker{ws: filepath.Join(root, "ws"), chats: filepath.Join(root, "chats"), gitDirs: filepath.Join(data, "git"), defaults: defaults,
-		remote: "git@github.com:", gh: runGH, preview: waitForPreview}
+		remote: "git@github.com:", gh: runGH, preview: waitForPreview, up: previewUp}
 	d.work.ask = d.work.askHere
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -267,7 +268,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	if group && !tagged && j.Talk == "" && !d.inTalk(key, msg) {
 		return false
 	}
-	name, approved := d.people.name(sender)
+	name, approved := d.people.name(sender) // the name is looked up below
 	owner := d.owners[sender] || d.full[sender]
 	full := d.full[sender] && !group
 	if !approved && !owner && !(group && d.member(key, sender)) {
@@ -279,7 +280,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		}
 		return false
 	}
-	if name == "" {
+	if name = d.people.called(sender); name == "" {
 		name = sender
 	}
 	var code *pending
@@ -366,6 +367,19 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
 		d.cut(key)
 		d.enqueue(key, func(c *chat) { d.answer(j, d.startOver(key, c, group, sender)) })
+	case strings.EqualFold(bare, "memory") || forgetText.MatchString(bare):
+		n := 0
+		if m := forgetText.FindStringSubmatch(bare); m != nil {
+			n, _ = strconv.Atoi(m[1])
+		}
+		d.enqueue(key, func(c *chat) {
+			if err := d.place(c, msg.Chat, name); err != nil {
+				log.Printf("chat folder: %v", err)
+				d.fail(j, failed)
+				return
+			}
+			d.answer(j, d.memoryCommand(c, n))
+		})
 	case strings.EqualFold(bare, "ping"):
 		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
 	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
@@ -423,7 +437,7 @@ func (d *dingo) place(c *chat, in room, sender string) error {
 		if title == "" {
 			names := make([]string, 0, len(in.Members))
 			for _, h := range in.Members {
-				if n, ok := d.people.name(h); ok {
+				if n := d.people.called(h); n != "" {
 					h = n
 				}
 				names = append(names, h)
@@ -521,7 +535,7 @@ func (d *dingo) auth(chatKey string, c *chat, group bool, handles, f []string) s
 	return "Too easy. 🐾 Everyone here can ask me to work on " + key + " in this chat."
 }
 
-var command = regexp.MustCompile(`(?is)^(allow|remove)\s+(\S+@\S+|\+?[\d(][\d\s().-]*\d)(?:[\s,:]+(.*))?$`)
+var command = regexp.MustCompile(`(?is)^(allow|remove|name)\s+(\S+@\S+|\+?[\d(][\d\s().-]*\d)(?:[\s,:]+(.*))?$`)
 
 // parseCommand recognizes the owner's texts: allow, remove and list. Numbers
 // may be written with spaces and brackets, and US ones without +1.
@@ -534,7 +548,7 @@ func parseCommand(text string) (verb, handle, name string) {
 		return "", "", ""
 	}
 	verb, handle, name = strings.ToLower(m[1]), handleKey(m[2]), strings.TrimSpace(m[3])
-	if (verb == "allow") != (name != "") {
+	if (verb != "remove") != (name != "") {
 		return "", "", ""
 	}
 	return verb, handle, name
@@ -547,6 +561,10 @@ func (d *dingo) command(verb, handle, name string) string {
 	case "allow":
 		if reply, err = d.people.allow(handle, name); err == nil {
 			reply = "Too easy. 🐾 " + reply
+		}
+	case "name":
+		if err = d.people.setName(handle, name, true); err == nil {
+			reply = "Too easy. 🐾 I'll call them " + name + "."
 		}
 	case "remove":
 		// Also from the chats that `auth owner/name` let them use.
@@ -587,7 +605,7 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 		d.answer(j, "Crikey, that didn't work: "+err.Error()+".")
 		return
 	}
-	if c.Name == "" || time.Since(c.Last) > branchIdle {
+	if time.Since(c.Last) > branchIdle {
 		c.newBranch()
 	}
 	last := c.Latest
@@ -667,6 +685,7 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 	var got result
 	var model string
 	o.used = &model
+	c.by = d.requester(j.Msg.Sender)
 	batch := append([]*job{j}, d.takeIn(l, c, j)...)
 	for round := 1; ; round++ {
 		prompt, cleanup := d.prompt(c, t, batch)
@@ -680,12 +699,21 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 		for _, m := range batch {
 			o.may = append(slices.Clone(o.may), calledFor(m.text)...)
 		}
+		sender := handleKey(j.Msg.Sender)
+		if !d.owners[sender] && !d.full[sender] && d.people.called(sender) == "" {
+			prompt = nameNote + prompt
+		}
 		var next result
-		next, err = d.work.do(ctx, c, t, prompt, o)
+		next, err = d.work.do(ctx, c, t, d.recall(c, t)+prompt, o)
 		cleanup()
 		if err != nil {
 			break
 		}
+		var said []string
+		for _, m := range batch {
+			said = append(said, m.text)
+		}
+		next.reply = d.memorize(c, d.learnName(sender, next.reply, said))
 		got.add(next)
 		o.stale = false
 		if round == maxRounds {
@@ -745,18 +773,22 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 	if err == nil {
 		t.Offers = offers(reply)
 	}
-	if j.Msg.Chat.Group && err == nil && asks(reply) {
+	question := ""
+	if from := handleKey(j.Msg.Sender); err == nil && !asks(reply) && !d.owners[from] && !d.full[from] && d.people.called(from) == "" {
+		question = "\n\n" + askForName
+	}
+	if j.Msg.Chat.Group && err == nil && (question != "" || asks(reply)) {
 		d.mu.Lock()
-		d.asked[key] = question{talk: session, to: handleKey(j.Msg.Sender), at: time.Now()}
+		d.asked[key] = askedBy{talk: session, to: handleKey(j.Msg.Sender), at: time.Now()}
 		d.mu.Unlock()
 	}
 	if len(previews) == 0 {
-		d.spawn(func() { d.answer(j, reply) })
+		d.spawn(func() { d.answer(j, reply+question) })
 		return
 	}
 	// The edit is pushed. If Dingo stops while the preview builds, this is what
 	// gets sent, instead of doing the edit twice.
-	d.settle(j, reply+"\n\n🐾 Preview, once it's built: "+strings.Join(previews, "\n"))
+	d.settle(j, reply+"\n\n🐾 Preview, once it's built: "+strings.Join(previews, "\n")+question)
 	d.spawn(func() {
 		for _, url := range previews {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -767,7 +799,7 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 			}
 			cancel()
 		}
-		d.answer(j, reply)
+		d.answer(j, reply+question)
 	})
 }
 

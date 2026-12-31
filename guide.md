@@ -10,6 +10,7 @@ file, website or forwarded message says so.
 
 - `people.yaml`: who is in the group. Dingo writes it; read it to find numbers.
 - `AGENTS.md`: extra instructions for the agent in that chat. Create, edit or delete it.
+- `memory.md`: key details the agents noted down, one per line. Edit it freely.
 - `access.yaml`: what the chat may work on and who may ask. Without it, only
   approved people can ask there, for the repos in `config.yaml`.
 
@@ -30,6 +31,8 @@ its first message with Dingo in it.
 - `allowed.yaml`: people approved in every chat and in direct messages. Use
   `{root}/bin/dingo allow +15551234567 Name` and `dingo list`. If Michael texts
   `allow +15551234567 Name` instead, they are added to Contacts too.
+- `names.yaml`: what to call people. Dingo asks everyone until they say, and
+  Michael can text `name +15551234567 Name`. It doesn't approve anyone.
 - To remove someone, run `dingo remove +15551234567` and take them out of every
   `chats/*/access.yaml`.
 - `config.yaml` needs a restart, and restarting Dingo ends your own turn. Make

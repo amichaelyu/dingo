@@ -33,11 +33,12 @@ type talk struct {
 	Under  json.RawMessage `json:"under,omitempty"`  // its thread, as the connector gave it
 	Heard  []heard         `json:"heard,omitempty"`  // its latest messages
 	Rules  string          `json:"rules,omitempty"`  // which instructions it had last
+	Notes  string          `json:"notes,omitempty"`  // which key details it had last, see memory.go
 	Offers []string        `json:"offers,omitempty"` // orders that the last answer offered, see github.go
 }
 
-// question is one that Dingo asked in a group.
-type question struct {
+// askedBy is a question that Dingo asked in a group.
+type askedBy struct {
 	talk, to string
 	at       time.Time
 }

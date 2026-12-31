@@ -258,12 +258,17 @@ func (w *worker) undo(ctx context.Context, c *chat, name string) (string, error)
 		if _, err := w.git(ctx, c, name, "checkout", "-q", "-f", "--detach", "origin/"+base); err != nil {
 			return "", err
 		}
-		if _, err := w.git(ctx, c, name, "revert", "--no-edit", "--no-gpg-sign", "-m", "1", last.Commit); err != nil {
+		_, err := w.git(ctx, c, name, "revert", "--no-commit", "-m", "1", last.Commit)
+		if err == nil {
+			message := fmt.Sprintf("Undo \"Merge %s\"\n\nThis reverts commit %s.", last.Branch, last.Commit)
+			_, err = w.git(ctx, c, name, "commit", "-q", "--no-verify", w.sign(ctx), "-m", c.credit(message))
+		}
+		if err != nil {
 			log.Printf("undoing: %v", err)
-			w.git(ctx, c, name, "revert", "--abort")
+			w.git(ctx, c, name, "reset", "-q", "--hard")
 			return "I couldn't undo that cleanly: " + base + " has changed since. Tell me what it should be and I'll change it.", nil
 		}
-		_, err := w.git(ctx, c, name, "push", "-q", "--no-verify", "--recurse-submodules=no", "origin", "HEAD:refs/heads/"+base)
+		_, err = w.git(ctx, c, name, "push", "-q", "--no-verify", "--recurse-submodules=no", "origin", "HEAD:refs/heads/"+base)
 		if err == nil {
 			break
 		}

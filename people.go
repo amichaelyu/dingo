@@ -107,6 +107,11 @@ func (p *people) allow(handle, name string) (string, error) {
 	if err := p.save(m); err != nil {
 		return "", err
 	}
+	if realName(name) != "" {
+		if err := p.keepName(key, name, true); err != nil {
+			return "", err
+		}
+	}
 	p.addContacts([]string{key})
 	return name + " is approved.", nil
 }
@@ -183,7 +188,14 @@ func (p *people) list() (string, error) {
 		return "", err
 	}
 	lines := make([]string, 0, len(m))
+	names, err := p.names()
+	if err != nil {
+		return "", err
+	}
 	for h, name := range m {
+		if n := names[h]; n != "" {
+			name = n
+		}
 		lines = append(lines, name+" "+h)
 	}
 	sort.Strings(lines)

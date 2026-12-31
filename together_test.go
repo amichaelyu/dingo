@@ -170,5 +170,5 @@ func TestBothPreviewsOfAHeldAnswer(t *testing.T) {
 	if len(r.sent()) != 1 {
 		t.Fatalf("sent %q", r.sent())
 	}
-	has(t, r.sent()[0], "🐾 Preview: https://dingo-") // from the first round
+	has(t, r.sent()[0], "🐾 Preview: https://") // from the first round
 }
