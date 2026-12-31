@@ -524,6 +524,11 @@ func (d *dingo) auth(chatKey string, c *work.Chat, group bool, handles, f []stri
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	r, err := d.work.Find(ctx, key)
+	if errors.Is(err, work.ErrEmpty) {
+		if err = d.work.Begin(ctx, key); err == nil {
+			r, err = d.work.Find(ctx, key)
+		}
+	}
 	if err != nil {
 		return "Crikey, that didn't work: " + err.Error() + "."
 	}

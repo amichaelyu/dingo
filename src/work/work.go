@@ -5,6 +5,7 @@ package work
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -178,6 +180,9 @@ func GitEnv() []string {
 	return append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=20")
 }
 
+// ErrEmpty is about a new repo without any commits.
+var ErrEmpty = errors.New("it's still empty")
+
 // Find checks that a repo is reachable and returns it with its default branch.
 func (w *Worker) Find(ctx context.Context, name string) (Repo, error) {
 	if r, ok := w.Defaults[name]; ok {
@@ -193,9 +198,16 @@ func (w *Worker) Find(ctx context.Context, name string) (Repo, error) {
 	ref, _, _ := strings.Cut(strings.TrimPrefix(line, "ref: "), "\t")
 	base := strings.TrimPrefix(ref, "refs/heads/")
 	if base == ref {
-		return Repo{}, fmt.Errorf("%s has no default branch yet", name)
+		return Repo{}, fmt.Errorf("%s has nothing to start from: %w", name, ErrEmpty)
 	}
 	return Repo{Base: base}, nil
+}
+
+// Begin gives an empty repo its first commit, and with that its main branch.
+func (w *Worker) Begin(ctx context.Context, name string) error {
+	readme := base64.StdEncoding.EncodeToString([]byte("# " + path.Base(name) + "\n"))
+	_, err := w.Gh(ctx, "api", "-X", "PUT", "repos/"+name+"/contents/README.md", "-f", "message=Start the project", "-f", "content="+readme)
+	return err
 }
 
 // TmpDir gives a chat its own temporary folder, so it needs no access to
