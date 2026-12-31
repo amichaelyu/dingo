@@ -94,6 +94,9 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 	if !o.Full { // nothing in the folder may change how it runs
 		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--disallowed-tools", "AskUserQuestion")
 	}
+	if o.Think != "" {
+		args = append(args, "--effort", o.Think)
+	}
 	if resume != "" {
 		args = append(args, "--resume", resume)
 	}
@@ -112,6 +115,9 @@ func codexAsk(prompt, resume string, o Options) ([]string, string) {
 		args = append(args, "resume")
 	}
 	args = append(args, "--json", "--skip-git-repo-check", "-c", "developer_instructions="+quote(o.Rules))
+	if o.Think != "" {
+		args = append(args, "-c", "model_reasoning_effort="+quote(o.Think))
+	}
 	if o.Full && !o.held {
 		args = append(args, "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`)
 	} else if o.Full {
@@ -494,6 +500,7 @@ type Options struct {
 	Tmp    string   // the chat's own temporary folder
 	May    []string // orders that someone asked for, see github.go
 	Used   *string  // set to the model that answered
+	Think  string   // how hard to think, or empty for the agent's default
 	Effort *string  // set to the effort it answered with
 	Stale  bool     // another talk has worked in the folder since this one did
 }
