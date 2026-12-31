@@ -37,6 +37,8 @@ type agent struct {
 	answer func(out []byte) (text, id string, err error)
 	// model finds which model answered, or is nil.
 	model func(out []byte, o options, id string) string
+	// effort finds how hard it was set to think, or is nil.
+	effort func(o options, id string) string
 	// talks are patterns for a conversation's files, with {id} replaced. Claude
 	// files them by folder, see talkFiles.
 	talks []string
@@ -52,7 +54,7 @@ const defaultAgent = "claude"
 var agents = map[string]*agent{
 	"claude": {
 		cmd: "claude", name: "Claude", login: []string{"auth", "login", "--claudeai"}, status: []string{"auth", "status"},
-		ask: claudeAsk, answer: claudeAnswer, model: claudeModel,
+		ask: claudeAsk, answer: claudeAnswer, model: claudeModel, effort: claudeEffort,
 	},
 	"codex": {
 		cmd: "codex", name: "Codex", login: []string{"login", "--device-auth"}, status: []string{"login", "status"},
@@ -64,7 +66,9 @@ var agents = map[string]*agent{
 	},
 }
 
-func init() { agents["codex"].model = codexModel } // it refers to agents itself
+func init() { // they refer to agents themselves
+	agents["codex"].model, agents["codex"].effort = codexModel, codexEffort
+}
 
 // agentNamed finds the agent a word in a text names.
 func agentNamed(s string) *agent {
@@ -339,6 +343,9 @@ func askAgent(ctx context.Context, dir, prompt, resume string, o options) (text,
 	}
 	if o.used != nil && o.agent.model != nil {
 		*o.used = o.agent.model(out, o, id)
+	}
+	if o.effort != nil && o.agent.effort != nil {
+		*o.effort = o.agent.effort(o, id)
 	}
 	return text, id, nil
 }

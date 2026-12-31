@@ -683,8 +683,8 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 		time.Sleep(d.settles)
 	}
 	var got result
-	var model string
-	o.used = &model
+	var model, effort string
+	o.used, o.effort = &model, &effort
 	c.by = d.requester(j.Msg.Sender)
 	batch := append([]*job{j}, d.takeIn(l, c, j)...)
 	for round := 1; ; round++ {
@@ -751,7 +751,7 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 		reply = "Done and dusted. 🐾"
 	}
 	if err == nil {
-		j.By = signature(who, model)
+		j.By = signature(who, model, effort)
 	}
 	j.Failed = err != nil
 	for _, p := range splitAnswer(reply) {

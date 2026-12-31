@@ -129,12 +129,13 @@ type options struct {
 	rules string
 	full  bool // every tool, no permission checks, the user's own settings
 
-	agent *agent   // nil means Claude
-	home  string   // where the agent keeps its login, if not in the usual place
-	tmp   string   // the chat's own temporary folder
-	may   []string // orders that someone asked for, see github.go
-	used  *string  // set to the model that answered
-	stale bool     // another talk has worked in the folder since this one did
+	agent  *agent   // nil means Claude
+	home   string   // where the agent keeps its login, if not in the usual place
+	tmp    string   // the chat's own temporary folder
+	may    []string // orders that someone asked for, see github.go
+	used   *string  // set to the model that answered
+	effort *string  // set to the effort it answered with
+	stale  bool     // another talk has worked in the folder since this one did
 }
 
 func fullRules(repos map[string]repo) string {

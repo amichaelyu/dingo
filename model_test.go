@@ -20,7 +20,7 @@ func TestSignature(t *testing.T) {
 		{codex, "gpt-6.2-sol", "Codex (gpt-6.2-sol)"},
 		{agents["agy"], "", "Antigravity"},
 	} {
-		if got := signature(x.a, x.model); got != x.want {
+		if got := signature(x.a, x.model, ""); got != x.want {
 			t.Errorf("%q: got %q, want %q", x.model, got, x.want)
 		}
 	}
