@@ -43,6 +43,7 @@ agents: `claude`, `codex`, `agy`.
 - Replying to any message of an older session goes back to it.
 - 🐾 on a message means Dingo is on it, ✅ that it is done and ⚠️ that it failed.
 - `@dingo codex fix the header` picks the agent for that session.
+- Owners: `update yourself` in a direct message installs the latest version.
 - Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and
   `login codex` signs in. `allow <number> <name>`, `remove <number>` and `list`
   manage who may ask, `name <number> <name>` only says what to call someone; `auth owner/name` gives a group its own repo.

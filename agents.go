@@ -85,7 +85,7 @@ func agentNamed(s string) *agent {
 
 func claudeAsk(prompt, resume string, o options) ([]string, string) {
 	// It would keep the rules a conversation started with, also after an update.
-	args := []string{"-p", "--output-format", "json", "--model", "opus", "--dangerously-skip-permissions",
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", "opus", "--dangerously-skip-permissions",
 		"--system-prompt-snapshot", "off", "--append-system-prompt", o.rules}
 	if !o.full { // nothing in the folder may change how it runs
 		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--disallowed-tools", "AskUserQuestion")
@@ -326,7 +326,16 @@ func askAgent(ctx context.Context, dir, prompt, resume string, o options) (text,
 	cmd.Stdin = strings.NewReader(stdin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, runErr := cmd.Output()
+	var out []byte
+	var runErr error
+	if o.agent.cmd == "claude" {
+		events := &resultLine{cmd: cmd}
+		cmd.Stdout = events
+		runErr = cmd.Run()
+		out = events.done()
+	} else {
+		out, runErr = cmd.Output()
+	}
 	text, id, err = o.agent.answer(out)
 	if ctx.Err() != nil {
 		return "", id, ctx.Err()

@@ -156,7 +156,8 @@ func fullRules(repos map[string]repo) string {
 - In your other chats, anyone who may ask for changes can also have them merged ("merge"), undone ("undo"), and work with issues, pull requests and branches.
 - For a change to one of those projects, push a new branch, named after the change in at most 28 characters (add-gallery-photos), and reply with its preview link, unless Michael says to push to the main branch.
 ` + texting + `
-` + memoryRules + `- Nobody can answer a question while you work. If you need one answered, finish your turn with it.`
+` + memoryRules + `- Your turn ends when you give your final answer, and commands still running in the background are stopped then. So wait for what matters, and don't search the whole home folder: projects are in ~/Developer or here.
+- Nobody can answer a question while you work. If you need one answered, finish your turn with it.`
 }
 
 type worker struct {

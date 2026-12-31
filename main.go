@@ -55,6 +55,8 @@ func main() {
 			log.Fatal(usage)
 		}
 		err = people.remove(args[0])
+	case "swap": // see update.go
+		err = swap(exe, data)
 	case "list":
 		var text string
 		text, err = people.list()

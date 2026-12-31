@@ -36,6 +36,7 @@ type config struct {
 	Trigger   string          `yaml:"trigger"`     // name to @ in group chats
 	Repos     map[string]repo `yaml:"repos"`       // for chats without repos of their own
 	MaxGB     int64           `yaml:"max_gb"`      // disk space for everything, 50 if unset
+	Source    string          `yaml:"source"`      // where updates come from, if not from sourceRepo
 	Days      int             `yaml:"keep_days"`   // how long unused sessions stay, 30 if unset
 }
 
@@ -70,6 +71,7 @@ type dingo struct {
 	slots    chan bool       // limits requests running at once
 	wg       sync.WaitGroup  // work in progress
 
+	updates  sync.Mutex // held while updating, see update.go
 	placing  sync.Mutex // held while a chat's folder is chosen or renamed
 	mu       sync.Mutex // guards the rest
 	lanes    map[string]*lane
@@ -176,6 +178,7 @@ func run(root, data string, people *people) error {
 	}
 	log.Printf("ready, %d repo(s)", len(d.cfg.Repos))
 
+	d.spawn(d.updated)
 	go func() {
 		d.resume()
 		for in := range d.inbox {
@@ -380,6 +383,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.memoryCommand(c, n))
 		})
+	case owner && !group && updateText.MatchString(bare):
+		d.spawn(func() { d.update(j) })
 	case strings.EqualFold(bare, "ping"):
 		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
 	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
