@@ -54,6 +54,6 @@ agents: `claude`, `codex`, `agy`.
 
 Agents never stop to ask for permission. Outside the direct messages of someone
 with full access, a macOS sandbox sets the limits instead: the chat's folder, a
-temporary folder of its own, and the public internet. `sandbox.sb` has the rules
+temporary folder of its own, and the public internet. `src/sandbox.sb` has the rules
 for Claude and Antigravity. Codex applies the same ones in its own sandbox, see
-`codexAsk` in `agents.go`. Dingo does the git work itself, outside.
+`codexAsk` in `src/agents.go`. Dingo does the git work itself, outside.
