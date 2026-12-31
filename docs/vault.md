@@ -29,14 +29,10 @@ owner's phone <--- "Sign in to example.com?", on its own channel ----+  +-> bw (
   sign-in, fill and send is approved, ordinary details too.
 - The second Claude checks each address first. "Bad" stops it, anything else is shown
   with the approval.
-- The Claude that sees web pages isn't Dingo's own. `dingo-web task` starts one whose only
-  tools are the broker's commands and web search. Dingo's Claude, which can do anything on
-  the Mac, only passes on the task and gets the answer.
-- That Claude runs in a sandbox too, like group agents: no files of the owner, no other programs,
-  nothing on localhost but the broker, and no changes to Claude's own settings.
-- So the broker can start in the owner's own account. Dingo's Claude isn't in that sandbox, and
-  the answer it gets can carry a page's words, so real passwords, cards and an SSN still
-  call for the broker's own user. `setup.sh` does either.
+- The commands are tools of Dingo's Claude in the owner's chat, which isn't sandboxed: the owner
+  chose one agent with one setup. A page that tricks it could have it go around the tools, so
+  real passwords, cards and an SSN call for the broker's own user. For less than that, `setup.sh`
+  can run the broker in the owner's own account.
 - The site list is the vault itself: a login only goes to exactly an address saved with it.
 - Claude helps when the broker is stuck: it gets the empty fields and says which is which. Code
   checks that, and the approval shows each detail next to the field's own label.

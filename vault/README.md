@@ -3,11 +3,9 @@
 Lets Dingo use websites as its owner without any cloud model seeing a password, address or
 SSN. The reasons behind it are in [docs/vault.md](../docs/vault.md).
 
-- **A Claude with only these tools** (`src/tools.ts`) does the task: it opens pages, reads them,
-  types ordinary text, and says which field is which when the broker is stuck. It has web
-  search but no shell and no files, and runs in a sandbox (`src/claude.sb`) that keeps it from
-  the owner's files, other programs and this Mac's own services. A page that tricks it
-  can't reach the Mac.
+- **Dingo's Claude**, in the owner's own chat, does the task with these as its tools
+  (`src/tools.ts`): it opens pages, reads them, types ordinary text, and says which field is
+  which when the broker is stuck. It isn't sandboxed.
 - **A second Claude** checks a site's address before anything private goes there. If it
   says the site is fake, nothing goes in. Otherwise its opinion goes into the approval.
 - **The broker** (`src/broker.ts`) holds the browser and the vault, and types the values.
@@ -31,9 +29,9 @@ After a restart, type the vault's master password when it asks. To update it, ru
 
 ### A user of its own
 
-The sandbox holds the Claude that sees websites. Dingo's own Claude has full access to the
-owner's account, so if something tricked that one, it could get at a broker in the same
-account. Before real passwords, cards or an SSN go in, give the broker its own macOS user:
+Dingo's Claude has full access to the owner's account. If a page tricked it, it could get at
+a broker in the same account in other ways than the tools. Before real passwords, cards or
+an SSN go in, give the broker its own macOS user:
 
 1. In System Settings, add a **Standard** user named `dingovault`, and log in as it once.
 2. Remove the first one: `launchctl bootout gui/$(id -u)/com.dingo.vault`, then its folder
@@ -42,5 +40,5 @@ account. Before real passwords, cards or an SSN go in, give the broker its own m
 
 ## Use
 
-`bin/dingo-web task "what to do"` in the installed folder starts that Claude and prints its answer. What was done is in `~/.config/dingo-vault/log.jsonl`
-of the account it runs in, without any values.
+Ask Dingo. Its Claude has the tools as soon as this is installed. What was done is in
+`~/.config/dingo-vault/log.jsonl` of the account the broker runs in, without any values.

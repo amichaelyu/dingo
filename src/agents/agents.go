@@ -94,6 +94,9 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 	if !o.Full { // nothing in the folder may change how it runs
 		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--disallowed-tools", "AskUserQuestion")
 	}
+	if web := webTools(); o.Full && web != "" {
+		args = append(args, "--mcp-config", web)
+	}
 	if o.Think != "" {
 		args = append(args, "--effort", o.Think)
 	}
@@ -101,6 +104,18 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 		args = append(args, "--resume", resume)
 	}
 	return args, prompt
+}
+
+// webTools is Claude's setting for the tools of vault/, or empty if that isn't installed.
+func webTools() string {
+	home, _ := os.UserHomeDir()
+	for _, root := range []string{"/Library/DingoVault", filepath.Join(home, "Library/Application Support/DingoVault")} {
+		if p := filepath.Join(root, "bin/dingo-web"); util.Exists(p) {
+			b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"web": map[string]any{"command": p, "args": []string{"mcp"}}}})
+			return string(b)
+		}
+	}
+	return ""
 }
 
 // codexAsk gives Codex the limits of sandbox.sb in its own sandbox, because a company's ChatGPT
