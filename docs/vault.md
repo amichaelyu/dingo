@@ -47,18 +47,22 @@ run JavaScript in the page and read a filled password field back.
 
 ### Local model
 
-Tried `qwen3-vl:8b-instruct` in Ollama on an M4 with 16 GB, with the controls from the
-HTML of public sign-in pages. No login was used.
+Compared in Ollama on an M4 with 16 GB, on the HTML of nine public sign-in pages and one
+page without a sign-in. `autocomplete` and the input types were removed, because the model
+is for pages where those don't help. No login was used.
 
-| Page | Model | Simple rules (`autocomplete`, `type`) |
-|---|---|---|
-| GitHub | All right, 11.4 s including loading | Right |
-| Hacker News | All right, 2.2 s | Also matched the sign-up form |
-| Wikipedia, no login fields in the HTML | Correctly found no username or password, but named a wrong submit button, 3.5 s | Right |
+| Model | Pages right | Average | Memory |
+|---|---|---|---|
+| `qwen3-vl:8b-instruct` | 10 of 10 | 3.6 s | 6.2 GB |
+| `gemma4:e2b` | 10 of 10, but wrote "null" as text once | 0.9 s | 7.5 GB |
+| `qwen3.5:4b` | 9 of 10, missed a username field | 2.3 s | 5.7 GB |
+| `qwen3.5:2b` | 7 of 10 | 1.3 s | 3.8 GB |
 
-- Three pages show that it is usable, not how reliable it is.
-- It takes about 5.3 GB. Free memory went from 78% to 27%, so load it only when the
-  rules fail and unload it right after.
+- Use `qwen3-vl:8b-instruct`: no misses, less memory than Gemma, and it can also read a
+  screenshot of the empty form when the HTML is no help. The seconds hardly matter in a fallback.
+- Ten pages show that it is usable, not how reliable it is. In an earlier try with a
+  looser prompt it named a submit button on a page without a sign-in form.
+- Loading takes 3 to 8 seconds. Load it only when the rules fail and unload it right after.
 - Its answer can be wrong, so code checks it before anything is typed.
 
 ## How a sign-in goes
