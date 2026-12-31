@@ -383,8 +383,6 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.memoryCommand(c, n))
 		})
-	case owner && !group && updateText.MatchString(bare):
-		d.spawn(func() { d.update(j) })
 	case strings.EqualFold(bare, "ping"):
 		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
 	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
@@ -664,11 +662,15 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 	})
 	defer close(done)
 
+	mayUpdate := full && d.owners[handleKey(j.Msg.Sender)]
 	limit := 20 * time.Minute
 	rules := claudeRules
 	if full {
 		limit = 2 * time.Hour
 		rules = fullRules(c.repos)
+		if mayUpdate {
+			rules += updateRule
+		}
 		d.addGuide(c)
 	}
 	if own := d.instructions(c.Dir); own != "" {
@@ -729,6 +731,12 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 		}
 	}
 	reply, previews := got.text(), got.links()
+	update := false
+	if mayUpdate && err == nil {
+		if reply, update = takeUpdate(reply); update && reply == "" {
+			reply = "Righto, updating myself. 🐾"
+		}
+	}
 	stopRemark()
 	c.Last, t.Used = time.Now(), time.Now()
 	d.publish(key, c)
@@ -788,7 +796,12 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 		d.mu.Unlock()
 	}
 	if len(previews) == 0 {
-		d.spawn(func() { d.answer(j, reply+question) })
+		d.spawn(func() {
+			d.answer(j, reply+question)
+			if update { // how it went is a second answer to the same message
+				d.update(&job{Msg: j.Msg, At: time.Now(), Talk: j.Talk, Under: j.Under})
+			}
+		})
 		return
 	}
 	// The edit is pushed. If Dingo stops while the preview builds, this is what

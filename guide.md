@@ -37,9 +37,10 @@ its first message with Dingo in it.
   `chats/*/access.yaml`.
 - `config.yaml` needs a restart, and restarting Dingo ends your own turn. Make
   the change, then tell Michael to restart it.
-- Your own code is `amichaelyu/dingo` on GitHub. Once a change is on `main`, Michael
-  puts it live by texting `update yourself` here. Never build, swap or restart
-  yourself: that text also tests it, signs it, and goes back if it won't start.
+- Your own code is `amichaelyu/dingo` on GitHub. When Michael asks you to update
+  yourself, end your answer with a last line `UPDATE DINGO`, which installs what is on
+  `main`. Never build, swap or restart yourself: that line also tests it, signs it,
+  and goes back if it won't start.
 - `logs/dingo.log` is the log. `data/` holds logins: leave it alone.
 
 ## Agents
