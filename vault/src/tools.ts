@@ -1,10 +1,11 @@
 // The Claude that visits websites. It has the broker's commands as tools, web search, and
 // nothing else: no shell and no files. So a page that tricks it still can't reach the Mac.
 import { spawn } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { basename, dirname, join } from "node:path"
 import { createInterface } from "node:readline"
+import profile from "./claude.sb" with { type: "text" }
 
 export type Ask = (args: string[]) => Promise<{ text?: string; error?: string }>
 
@@ -74,14 +75,23 @@ const rules = `You use websites for the owner of this computer, through the tool
 - At a CAPTCHA, or when only the owner can go on, leave the tab open and say what they have to do.
 - End with a short answer: what you did, what you found, and what is left. Don't copy long texts from pages.`
 
+const app = realpathSync(join(import.meta.dir, ".."))
+
+/** The arguments that have sandbox-exec run a program behind claude.sb. */
+export function walled(program: string, socket: string, dir: string): string[] {
+  const at = { HOME: homedir(), STATE: join(homedir(), ".claude"), WORK: dir, TMP: dir, CLAUDE: program, BUN: realpathSync(process.execPath), APP: app, SOCKET: join(realpathSync(dirname(socket)), basename(socket)) }
+  return ["-p", profile, ...Object.entries(at).flatMap(([k, v]) => ["-D", `${k}=${v}`]), program]
+}
+
 /** Has that Claude do one task. */
-export function doTask(task: string, self: string): Promise<{ ok: boolean; text: string }> {
-  const dir = mkdtempSync(join(tmpdir(), "dingo-web-"))
-  const servers = JSON.stringify({ mcpServers: { web: { command: self, args: ["mcp"], env: process.env.DINGO_VAULT_ROOT ? { DINGO_VAULT_ROOT: process.env.DINGO_VAULT_ROOT } : {} } } })
+export function doTask(task: string, socket: string): Promise<{ ok: boolean; text: string }> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "dingo-web-"))), claude = Bun.which("claude")
+  if (!claude) return Promise.resolve({ ok: false, text: "Claude Code isn't installed." })
+  const servers = JSON.stringify({ mcpServers: { web: { command: realpathSync(process.execPath), args: [join(app, "src/main.ts"), "mcp"], env: process.env.DINGO_VAULT_ROOT ? { DINGO_VAULT_ROOT: process.env.DINGO_VAULT_ROOT } : {} } } })
   return new Promise<{ ok: boolean; text: string }>(done => {
-    const p = spawn("claude", ["-p", "--model", "opus", "--tools", "WebSearch", "--allowed-tools", "WebSearch,mcp__web", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", servers,
+    const p = spawn("/usr/bin/sandbox-exec", [...walled(realpathSync(claude), socket, dir), "-p", "--model", "opus", "--tools", "WebSearch", "--allowed-tools", "WebSearch,mcp__web", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", servers,
       "--setting-sources", "", "--no-session-persistence", "--output-format", "json", "--system-prompt", rules],
-      { cwd: dir, env: { ...process.env, MCP_TOOL_TIMEOUT: "1200000" }, stdio: ["pipe", "pipe", "inherit"] })
+      { cwd: dir, env: { HOME: homedir(), USER: process.env.USER, PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8", TMPDIR: dir, CLAUDE_CODE_TMPDIR: dir, DISABLE_AUTOUPDATER: "1", MCP_TOOL_TIMEOUT: "1200000" }, stdio: ["pipe", "pipe", "inherit"] })
     let out = ""
     p.stdout.setEncoding("utf8").on("data", d => (out += d))
     p.on("error", () => done({ ok: false, text: "Claude couldn't start." }))

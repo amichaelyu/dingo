@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit",
-    "build": "bun build --compile --minify-syntax src/main.ts --outfile ../dist/dingo-web"
+    "check": "tsc --noEmit"
   },
   "dependencies": {
     "playwright-core": "^1.66.1"
