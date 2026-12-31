@@ -32,8 +32,11 @@ agents: `claude`, `codex`, `agy`.
 
 ## Use
 
-- `@dingo fix the header` starts a session, which gets its own thread. Replies
-  there go to it.
+- `@dingo fix the header` starts a session in a group, with its own thread. Reply
+  there to go on, tag Dingo again within half an hour, or just answer its question.
+- A direct chat is one session that carries on. `new` starts over, anywhere.
+- Replying to any message of an older session goes back to it.
+- 🐾 on a message means Dingo is on it, ✅ that it is done and ⚠️ that it failed.
 - `@dingo codex fix the header` picks the agent for that session.
 - Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and
   `login codex` signs in. `allow <number> <name>`, `remove <number>` and `list`

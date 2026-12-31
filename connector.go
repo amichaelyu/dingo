@@ -34,6 +34,8 @@ type message struct {
 	InThread bool            `json:"in_thread,omitempty"` // it was sent as a reply there
 	Reply    json.RawMessage `json:"reply,omitempty"`     // what the connector needs to answer in the thread
 
+	Self json.RawMessage `json:"self,omitempty"` // what it needs to react to the message
+
 	Files []file `json:"files,omitempty"`
 }
 
@@ -51,13 +53,25 @@ type file struct {
 	Ref  json.RawMessage `json:"ref"` // what the connector needs to fetch it
 }
 
+// outgoing is a text to send.
+type outgoing struct {
+	To    room
+	Text  string
+	HTML  string          // the same text with its formatting
+	Reply json.RawMessage // set to answer in a thread
+	Again bool            // this follows an errUnreachable
+}
+
 // platform is what Dingo asks of a connector.
 type platform interface {
 	Threads() bool
-	// Send returns errUnreachable if trying again right away is no use. again is
-	// set when this follows such a failure.
-	Send(to room, text string, reply json.RawMessage, again bool) error
+	// Send returns errUnreachable if trying again right away is no use. The id
+	// is that of the sent message, if known.
+	Send(outgoing) (id string, err error)
 	Typing(to room) error
+	Reactions() bool
+	// React puts an emoji on a message, instead of any Dingo put there before.
+	React(to room, self json.RawMessage, emoji string) error
 	Fetch(ref json.RawMessage, path string) error
 }
 
@@ -68,10 +82,13 @@ type request struct {
 	Call    int             `json:"call"`
 	Chat    *room           `json:"chat,omitempty"`
 	Text    string          `json:"text,omitempty"`
+	HTML    string          `json:"html,omitempty"`
 	Reply   json.RawMessage `json:"reply,omitempty"`
 	Again   bool            `json:"again,omitempty"`
 	Ref     json.RawMessage `json:"ref,omitempty"`
 	Path    string          `json:"path,omitempty"`
+	Self    json.RawMessage `json:"self,omitempty"`
+	Emoji   string          `json:"emoji,omitempty"`
 	Contact string          `json:"contact,omitempty"`
 	Name    string          `json:"name,omitempty"`
 }
@@ -88,6 +105,7 @@ type event struct {
 	Error string `json:"error"`
 	Code  string `json:"code"`
 	Added bool   `json:"added"`
+	ID    string `json:"id"`
 }
 
 // connector is a running one.
@@ -226,9 +244,13 @@ func (c *connector) can(feature string) bool { return slices.Contains(c.features
 
 func (c *connector) Threads() bool { return c.can("threads") }
 
-func (c *connector) Send(to room, text string, reply json.RawMessage, again bool) error {
-	_, err := c.call(request{Type: "send", Chat: &to, Text: text, Reply: reply, Again: again}, 3*time.Minute)
-	return err
+func (c *connector) Send(o outgoing) (string, error) {
+	r := request{Type: "send", Chat: &o.To, Text: o.Text, Reply: o.Reply, Again: o.Again}
+	if c.can("formatting") {
+		r.HTML = o.HTML
+	}
+	e, err := c.call(r, 3*time.Minute)
+	return e.ID, err
 }
 
 func (c *connector) Typing(to room) error {
@@ -236,6 +258,13 @@ func (c *connector) Typing(to room) error {
 		return nil
 	}
 	_, err := c.call(request{Type: "typing", Chat: &to}, time.Minute)
+	return err
+}
+
+func (c *connector) Reactions() bool { return c.can("reactions") }
+
+func (c *connector) React(to room, self json.RawMessage, emoji string) error {
+	_, err := c.call(request{Type: "react", Chat: &to, Self: self, Emoji: emoji}, time.Minute)
 	return err
 }
 

@@ -13,10 +13,11 @@ import (
 	"time"
 )
 
-// Everything runs on Michael's subscriptions. His own chat uses the logins of
-// this Mac. Our sandbox can't reach those of Claude and Antigravity, which are
-// in the Keychain, so other chats use a second one in data/logins. Codex has one
-// for both. Michael signs in by texting "login" and an agent.
+// Everything runs on Michael's subscriptions, with the logins of this Mac.
+// Antigravity's is in the Keychain, which the sandbox can't open, so chats
+// without full access have a second one in data/logins/agy. Claude's is too, but
+// Dingo passes that on, see pass.go. Michael signs in by texting "login" and an
+// agent.
 
 // pending is a sign-in that is waiting for Michael.
 type pending struct {
@@ -58,7 +59,7 @@ func (d *dingo) signIn(j *job, a *agent) {
 		err = errors.New("still not signed in")
 	}
 	reply := "You're in. 🐾 " + a.name + " is ready to go."
-	if !a.ownSandbox() {
+	if a.cmd == "agy" {
 		reply += " That's for groups and other people. Our own chat uses the login on the Mac itself."
 	}
 	if err != nil {
@@ -101,7 +102,7 @@ func (d *dingo) loginCommand(ctx context.Context, a *agent, args []string) (cmd 
 		return nil, nil, err
 	}
 	cleanup = func() { os.RemoveAll(work) }
-	if !a.ownSandbox() {
+	if a.cmd == "agy" {
 		if cmd, err = sandboxed(ctx, a, d.work.agentHome(a.cmd, false), work, work, args...); err != nil {
 			cleanup()
 			return nil, nil, err
@@ -168,7 +169,7 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 }
 
 func (d *dingo) signedIn(ctx context.Context, a *agent) bool {
-	if !a.ownSandbox() && !exists(d.work.agentHome(a.cmd, false)) {
+	if a.cmd == "agy" && !exists(d.work.agentHome(a.cmd, false)) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

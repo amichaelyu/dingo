@@ -29,7 +29,15 @@ type job struct {
 	Runs  int       `json:"runs"`
 	Reply string    `json:"reply"` // set once the work is done
 
-	Threaded bool `json:"threaded,omitempty"` // the answer belongs in the message's thread
+	Talk  string          `json:"talk,omitempty"`  // the session it is for
+	By    string          `json:"by,omitempty"`    // the agent whose answer it is
+	Under json.RawMessage `json:"under,omitempty"` // the thread to answer in, as the connector gave it
+
+	To   map[int]json.RawMessage `json:"to,omitempty"`   // messages that parts of the reply are for
+	Sent int                     `json:"sent,omitempty"` // parts of the reply that went out
+
+	Failed bool      `json:"failed,omitempty"` // the reply says that it didn't work
+	marked chan bool // closed once the last reaction is on the message
 }
 
 func (d *dingo) jobPath(j *job) string {
@@ -110,6 +118,7 @@ type lane struct {
 	queue   []func(*chat) // guarded by dingo.mu, like running
 	running bool
 	busy    bool // with a request, and not just a small chore; guarded by dingo.mu
+	waiting int  // requests that haven't started; guarded by dingo.mu
 }
 
 func (d *dingo) lane(key string) *lane {
@@ -175,9 +184,15 @@ func (d *dingo) answer(j *job, text string) {
 	d.deliver(j)
 }
 
+// fail answers that it didn't work.
+func (d *dingo) fail(j *job, text string) {
+	j.Failed = true
+	d.answer(j, text)
+}
+
 func (d *dingo) deliver(j *job) {
 	if d.trySend(j, false) == nil {
-		d.dropJob(j)
+		d.finish(j)
 		return
 	}
 	d.mu.Lock()
@@ -202,11 +217,12 @@ func (d *dingo) retry() {
 		for _, j := range jobs {
 			if time.Since(j.At) > d.giveUp {
 				log.Printf("gave up on a reply after %s: %q", d.giveUp, j.Reply)
+				d.dropJob(j)
 			} else if d.trySend(j, true) != nil {
 				left = append(left, j)
-				continue
+			} else {
+				d.finish(j)
 			}
-			d.dropJob(j)
 		}
 		d.mu.Lock()
 		d.unsent = append(left, d.unsent...)
@@ -229,11 +245,20 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 			log.Printf("sending panicked: %v", r)
 		}
 	}()
-	for try := 1; ; try++ {
-		err := d.send(j, j.Reply, again)
+	parts := splitAnswer(j.Reply)
+	for try := 1; j.Sent < len(parts); try++ {
+		part := parts[j.Sent]
+		if j.By != "" && j.Sent == len(parts)-1 {
+			part.text += "\n\n*— " + j.By + "*" // so people can tell who answered
+		}
+		err := d.send(j, part, again)
 		if err == nil {
-			log.Printf("replied: %q", j.Reply)
-			return nil
+			log.Printf("replied: %q", part.text)
+			if j.Sent++; j.Sent < len(parts) {
+				d.saveJob(j) // so a restart doesn't repeat it
+			}
+			try = 0
+			continue
 		}
 		log.Printf("sending failed (try %d): %v", try, err)
 		if try == 3 || errors.Is(err, errUnreachable) {
@@ -241,24 +266,85 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 		}
 		time.Sleep(time.Duration(try) * d.pause)
 	}
+	return nil
 }
 
-// send sends one text, in the message's thread if it belongs there.
-func (d *dingo) send(j *job, text string, again bool) error {
-	var reply json.RawMessage
-	if j.Threaded {
-		reply = j.Msg.Reply
+// send sends one text. Replying to it then leads to its session.
+func (d *dingo) send(j *job, part textPart, again bool) error {
+	plain, markup := render(part.text)
+	under := j.Under
+	if to := j.To[part.to]; to != nil {
+		under = to
 	}
-	return d.client.Send(j.Msg.Chat, text, reply, again)
+	id, err := d.client.Send(outgoing{To: j.Msg.Chat, Text: plain, HTML: markup, Reply: under, Again: again})
+	if err == nil && id != "" && j.Talk != "" {
+		key := j.Msg.Chat.ID
+		d.enqueue(key, func(c *chat) {
+			if c.Talks[j.Talk] != nil {
+				c.Threads[id] = j.Talk
+				d.publish(key, c)
+			}
+		})
+	}
+	return err
 }
 
 // tell sends a passing remark. If it doesn't go out, the answer still will.
 func (d *dingo) tell(j *job, text string) {
-	if err := d.send(j, text, false); err != nil {
+	if err := d.send(j, textPart{text: text}, false); err != nil {
 		log.Printf("sending %q: %v", text, err)
 		return
 	}
 	log.Printf("told them: %q", text)
+}
+
+// tellLater does so if the work isn't done soon. Stop it before answering.
+func (d *dingo) tellLater(j *job, text string) (stop func()) {
+	done, ended := make(chan bool), make(chan bool)
+	go func() {
+		defer close(ended)
+		select {
+		case <-done:
+		case <-time.After(d.quiet):
+			d.tell(j, text)
+		}
+	}()
+	return func() { close(done); <-ended }
+}
+
+const (
+	markSeen   = "🐾"
+	markDone   = "✅"
+	markFailed = "⚠️"
+)
+
+// mark reacts to a job's message, which replaces the reaction before. It
+// doesn't hold anything up, but keeps their order.
+func (d *dingo) mark(j *job, emoji string) {
+	if !d.client.Reactions() || j.Msg.Self == nil {
+		return
+	}
+	before, done := j.marked, make(chan bool)
+	j.marked = done
+	d.spawn(func() {
+		defer close(done)
+		if before != nil {
+			<-before
+		}
+		if err := d.client.React(j.Msg.Chat, j.Msg.Self, emoji); err != nil {
+			log.Printf("reacting with %s: %v", emoji, err)
+		}
+	})
+}
+
+// finish is for a job whose reply went out.
+func (d *dingo) finish(j *job) {
+	d.dropJob(j)
+	if j.Failed {
+		d.mark(j, markFailed)
+	} else {
+		d.mark(j, markDone)
+	}
 }
 
 // busy marks whether a chat's lane is working on a request.
@@ -266,5 +352,7 @@ func (d *dingo) busy(key string, on bool) {
 	l := d.lane(key)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	l.busy = on
+	if l.busy = on; on {
+		l.waiting--
+	}
 }

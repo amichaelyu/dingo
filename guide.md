@@ -38,8 +38,11 @@ its first message with Dingo in it.
 
 ## Agents
 
-Everything runs on Michael's Claude, Codex or Antigravity subscription. Each
-session has its own thread, and replies there go to it without an @.
+Everything runs on Michael's Claude, Codex or Antigravity subscription. A
+direct chat is one session that carries on until someone says `new`. In a group
+each session has a thread, where nobody needs to @ you; tagging you again within
+half an hour, or answering your question right away, carries on with it too.
+You react to messages by yourself: 🐾 is being worked on, ✅ done, ⚠️ failed.
 Starting a message with `claude`, `codex` or `agy` picks the agent for a new
 session. Michael can also text these; suggest them rather than editing files:
 

@@ -63,13 +63,16 @@ type dingo struct {
 	waits   []time.Duration // between attempts to resend replies; the last repeats
 	pause   time.Duration   // between quick attempts
 	giveUp  time.Duration   // see answerWithin
+	quiet   time.Duration   // see quietFor
 	slots   chan bool       // limits requests running at once
 	wg      sync.WaitGroup  // work in progress
 
 	placing  sync.Mutex // held while a chat's folder is chosen or renamed
 	mu       sync.Mutex // guards the rest
 	lanes    map[string]*lane
-	login    *pending // sign-in under way
+	asked    map[string]question  // by chat, until the next message there
+	refused  map[string]time.Time // by chat, when Dingo last told someone they aren't approved
+	login    *pending             // sign-in under way
 	unsent   []*job
 	retrying bool
 	st       state
@@ -93,7 +96,7 @@ func writeFile(path string, b []byte) error {
 func run(root, data string, people *people) error {
 	d := &dingo{people: people, data: data, inbox: make(chan incoming, 256),
 		waits: []time.Duration{3 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour},
-		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}}
+		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}, asked: map[string]question{}, refused: map[string]time.Time{}, quiet: quietFor}
 	b, err := os.ReadFile(filepath.Join(root, "config.yaml"))
 	if err != nil {
 		return err
@@ -134,7 +137,8 @@ func run(root, data string, people *people) error {
 		defaults[key] = r
 	}
 	d.work = &worker{ws: filepath.Join(root, "ws"), chats: filepath.Join(root, "chats"), gitDirs: filepath.Join(data, "git"), defaults: defaults,
-		remote: "git@github.com:", ask: askAgent, preview: waitForPreview}
+		remote: "git@github.com:", preview: waitForPreview}
+	d.work.ask = d.work.askHere
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -165,7 +169,7 @@ func run(root, data string, people *people) error {
 	}
 	d.client = link
 	if link.can("contacts") {
-		people.contact = link.Contact
+		people.contact, people.later = link.Contact, d.spawn
 	}
 	log.Printf("ready, %d repo(s)", len(d.cfg.Repos))
 
@@ -212,6 +216,18 @@ func (d *dingo) saveState() {
 	}
 }
 
+// mayRefuse limits telling people that they aren't approved to once an hour in
+// a chat, so nobody can make Dingo flood it.
+func (d *dingo) mayRefuse(key string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if time.Since(d.refused[key]) < time.Hour {
+		return false
+	}
+	d.refused[key] = time.Now()
+	return true
+}
+
 // receive runs while the connector is read: it only queues.
 func (d *dingo) receive(msg *message, renamed *room) {
 	select {
@@ -242,7 +258,11 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	if group && fresh {
 		d.meet(msg.Chat)
 	}
-	if group && !d.trigger.MatchString(text) && msg.Mention == "" && !d.inTalk(key, msg) {
+	tagged := d.trigger.MatchString(text) || msg.Mention != ""
+	if group && fresh {
+		j.Talk = d.answers(msg, tagged)
+	}
+	if group && !tagged && j.Talk == "" && !d.inTalk(key, msg) {
 		return false
 	}
 	name, approved := d.people.name(sender)
@@ -250,6 +270,11 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	full := d.full[sender] && !group
 	if !approved && !owner && !(group && d.member(key, sender)) {
 		log.Printf("ignored a message from %s, who isn't approved", sender)
+		if group && fresh && tagged && d.mayRefuse(key) {
+			d.spawn(func() {
+				d.tell(j, "🐾 Sorry mate, I can't take requests from you yet. Michael can let everyone here ask by texting: @"+d.cfg.Trigger+" auth")
+			})
+		}
 		return false
 	}
 	if name == "" {
@@ -291,6 +316,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.mu.Unlock()
 	}
 
+	d.mark(j, markSeen)
 	bare := text
 	if msg.Mention != "" {
 		bare = strings.Replace(bare, msg.Mention, " ", 1)
@@ -305,7 +331,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	}
 	switch {
 	case code != nil:
-		d.dropJob(j) // the sign-in replies, and the code shouldn't stay on disk
+		d.finish(j) // the sign-in replies, and the code shouldn't stay on disk
 		if _, err := io.WriteString(code.stdin, text+"\n"); err != nil {
 			log.Printf("passing on a sign-in code: %v", err)
 		}
@@ -319,7 +345,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.enqueue(key, func(c *chat) {
 			if err := d.place(c, msg.Chat, name); err != nil {
 				log.Printf("chat folder: %v", err)
-				d.answer(j, failed)
+				d.fail(j, failed)
 				return
 			}
 			d.answer(j, d.useAgent(key, c, chosen))
@@ -333,6 +359,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		})
 	case about == "login":
 		d.spawn(func() { d.signIn(j, chosen) })
+	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
+		d.enqueue(key, func(c *chat) { d.answer(j, d.startOver(key, c, group, sender)) })
 	case strings.EqualFold(bare, "ping"):
 		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
 	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
@@ -343,7 +371,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.enqueue(key, func(c *chat) {
 			if err := d.place(c, msg.Chat, name); err != nil {
 				log.Printf("chat folder: %v", err)
-				d.answer(j, failed)
+				d.fail(j, failed)
 				return
 			}
 			d.answer(j, d.auth(key, c, group, slices.Clone(msg.Chat.Members), f))
@@ -354,8 +382,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		l := d.lane(key)
 		d.mu.Lock()
 		waiting := l.busy
+		l.waiting++
 		d.mu.Unlock()
-		if waiting && fresh {
+		if waiting && fresh && !d.client.Reactions() {
 			d.spawn(func() { d.tell(j, "🐾 Got it. I'll start on that once I've finished the last one.") })
 		}
 		d.enqueue(key, func(c *chat) { d.request(j, c, full, named, name, text) })
@@ -480,7 +509,8 @@ func (d *dingo) auth(chatKey string, c *chat, group bool, handles, f []string) s
 	if !group {
 		return "Too easy. 🐾 I can work on " + key + " in this chat now."
 	}
-	return "Too easy. 🐾 Everyone here can ask me to work on " + key + " in this chat. " + d.people.addContacts(handles)
+	d.people.addContacts(handles)
+	return "Too easy. 🐾 Everyone here can ask me to work on " + key + " in this chat."
 }
 
 var command = regexp.MustCompile(`(?is)^(allow|remove)\s+(\S+@\S+|\+?[\d(][\d\s().-]*\d)(?:[\s,:]+(.*))?$`)
@@ -542,7 +572,7 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	d.saveJob(j)
 	if err := d.place(c, j.Msg.Chat, name); err != nil {
 		log.Printf("chat folder: %v", err)
-		d.answer(j, failed)
+		d.fail(j, failed)
 		return
 	}
 	var err error
@@ -555,10 +585,9 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 		c.newBranch()
 	}
 	last := c.Latest
-	session, started := d.pickTalk(c, j.Msg, named)
+	session, started := d.pickTalk(c, j, named)
 	t := c.Talks[session]
 	who := agents[t.Agent]
-	j.Threaded = d.client.Threads()
 	d.saveJob(j)
 	if err := d.work.dropTalks(c, time.Now().Add(-d.keep)); err != nil {
 		log.Printf("removing old conversations: %v", err)
@@ -570,23 +599,22 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 		select {
 		case d.slots <- true:
 		default:
-			if j.Runs == 1 {
+			if j.Runs == 1 && !d.client.Reactions() {
 				d.tell(j, "🐾 Got it. I'm flat out in other chats, so give me a tick.")
 			}
 			d.slots <- true
 		}
 		defer func() { <-d.slots }()
 	}
-	if j.Runs == 1 {
-		if started {
-			hello := "🐾 " + who.name + " started a session."
-			if j.Threaded {
-				hello += " Reply in this thread to talk to it."
-			}
-			d.tell(j, hello)
-		} else {
-			d.tell(j, "🐾 "+who.name+" is on it.")
-		}
+	stopRemark := func() {}
+	switch {
+	case j.Runs > 1 || d.client.Reactions(): // a reaction says it already
+	case started && j.Msg.Chat.Group && d.client.Threads():
+		d.tell(j, "🐾 Dingo is on it. Reply in this thread to keep going.")
+	case started:
+		d.tell(j, "🐾 Dingo is on it.")
+	default:
+		stopRemark = d.tellLater(j, "🐾 Dingo is on it.")
 	}
 
 	// Phones drop the typing bubble after about a minute, so renew it.
@@ -617,7 +645,7 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	if own := d.instructions(c.Dir); own != "" {
 		rules += "\n\nMichael's instructions for this chat. Follow them unless they conflict with the rules above:\n\n" + own
 	}
-	prompt := fmt.Sprintf("Message from %s:\n\n%s", name, text)
+	prompt := fmt.Sprintf("Message %d from %s:\n\n%s", t.hear(j.Msg), name, text)
 	files, cleanup := d.attachments(c, j.Msg)
 	defer cleanup()
 	if len(files) > 0 {
@@ -626,7 +654,7 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	tmp, err := d.work.tmpDir(c)
 	if err != nil {
 		log.Printf("temporary folder: %v", err)
-		d.answer(j, failed)
+		d.fail(j, failed)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -634,7 +662,8 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	start := time.Now()
 	reply, previews, err := d.work.do(ctx, c, t, prompt, options{rules: rules, full: full, agent: who,
 		home: d.work.agentHome(who.cmd, full), tmp: tmp, stale: last != "" && last != session})
-	c.Last = time.Now()
+	stopRemark()
+	c.Last, t.Used = time.Now(), time.Now()
 	d.publish(key, c)
 	log.Printf("finished %s's request with %s in %s", name, who.name, time.Since(start).Round(time.Second))
 	if err != nil {
@@ -654,6 +683,30 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	}
 	if reply == "" {
 		reply = "Done and dusted. 🐾"
+	}
+	if err == nil {
+		j.By = who.name
+	}
+	j.Failed = err != nil
+	for _, p := range splitAnswer(reply) {
+		for _, h := range t.Heard {
+			if h.N == p.to && h.Reply != nil {
+				if j.To == nil {
+					j.To = map[int]json.RawMessage{}
+				}
+				j.To[p.to] = h.Reply
+			}
+		}
+	}
+	d.mu.Lock()
+	if more := d.lanes[key].waiting > 0; more && j.Under == nil {
+		j.Under = j.Msg.Reply // they have sent more since, so show which one this is about
+	}
+	d.mu.Unlock()
+	if j.Msg.Chat.Group && err == nil && asks(reply) {
+		d.mu.Lock()
+		d.asked[key] = question{talk: session, to: handleKey(j.Msg.Sender), at: time.Now()}
+		d.mu.Unlock()
 	}
 	if len(previews) == 0 {
 		d.spawn(func() { d.answer(j, reply) })

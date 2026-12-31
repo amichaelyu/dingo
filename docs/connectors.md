@@ -26,7 +26,7 @@ connector: [bin/my-connector, run]
 First, once connected:
 
 ```json
-{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts"]}
+{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts","formatting","reactions"]}
 ```
 
 `features` lists what the platform can do. Dingo does without the rest.
@@ -37,7 +37,7 @@ For each message a person sends, but not Dingo's own, reactions or edits:
 {"type":"message","message":{
   "id":"m1", "sender":"+15551234567", "text":"@Dingo fix the header", "sent":1767225600000,
   "chat":{"id":"c1","title":"Website","group":true,"members":["+15551234567","+15557654321"],"address":{}},
-  "mention":"@Dingo", "thread":"m1", "in_thread":false, "reply":{},
+  "mention":"@Dingo", "thread":"m1", "in_thread":false, "reply":{}, "self":{},
   "files":[{"name":"logo.png","ref":{}}]
 }}
 ```
@@ -52,7 +52,7 @@ For each message a person sends, but not Dingo's own, reactions or edits:
 | `mention` | If the message tags Dingo, how the text spells it |
 | `thread` | With `threads`: the id of the message its thread hangs from, or its own id |
 | `in_thread` | It was sent as a reply in that thread |
-| `address`, `reply`, `ref` | Anything the connector needs to send to the chat, answer in the thread or fetch the file. Dingo keeps them, also across restarts, and hands them back unread |
+| `address`, `reply`, `self`, `ref` | Anything the connector needs to send to the chat, answer in the thread, react to the message or fetch the file. Dingo keeps them, also across restarts, and hands them back unread |
 
 When a group gets a new name:
 
@@ -71,8 +71,9 @@ Each has a number in `call`. Answer every one, in any order:
 
 | `type` | Fields | What to do |
 |---|---|---|
-| `send` | `chat`, `text`, maybe `reply`, `again` | Send the text. With `reply`, in that thread |
+| `send` | `chat`, `text`, maybe `html`, `reply`, `again` | Send the text. With `formatting`, `html` is the same text with `<b>`, `<i>`, `<s>` and `<br>`. With `reply`, in that thread. Answer with the new message's `id`, so people can reply to it |
 | `typing` | `chat` | Show that Dingo is typing, for about a minute. Only with `typing` |
+| `react` | `chat`, `self`, `emoji` | Put the emoji on the message, in place of the one before. Only with `reactions`; without it Dingo sends short remarks instead |
 | `fetch` | `ref`, `path` | Save the file at `path` |
 | `contact` | `contact`, `name` | Add the person to the address book, and answer with `"added":true` if they weren't in it. Only with `contacts` |
 

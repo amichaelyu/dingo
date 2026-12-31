@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,31 +28,50 @@ const (
 )
 
 type fakePlatform struct {
-	mu     sync.Mutex
-	sent   []string
-	told   []string // remarks on the way to an answer
-	thread string   // that the last text went to
-	down   int      // sends that fail because nobody can be reached
-	again  int      // sends that followed such a failure
+	mu        sync.Mutex
+	sent      []string
+	told      []string // remarks on the way to an answer
+	thread    string   // that the last text went to
+	failAfter int      // sends until one fails
+	down      int      // sends that fail because nobody can be reached
+	again     int      // sends that followed such a failure
+	ids       int
+	marks     []string // reactions, after the message they are on
 }
 
-func (f *fakePlatform) Threads() bool { return true }
-func (f *fakePlatform) Send(_ room, text string, reply json.RawMessage, again bool) error {
+func (f *fakePlatform) Threads() bool   { return true }
+func (f *fakePlatform) Reactions() bool { return true }
+func (f *fakePlatform) React(_ room, self json.RawMessage, emoji string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.marks = append(f.marks, string(self)+emoji)
+	return nil
+}
+func (f *fakePlatform) Send(o outgoing) (string, error) {
+	text, reply, again := o.Text, o.Reply, o.Again
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.thread = string(reply); strings.HasPrefix(text, "🐾 ") {
 		f.told = append(f.told, text)
-		return nil
+		return f.id(), nil
 	}
 	if again {
 		f.again++
 	}
-	if f.down > 0 {
+	if f.failAfter > 0 {
+		if f.failAfter--; f.failAfter == 0 {
+			f.down = 1
+		}
+	} else if f.down > 0 {
 		f.down--
-		return errUnreachable
+		return "", errUnreachable
 	}
 	f.sent = append(f.sent, text)
-	return nil
+	return f.id(), nil
+}
+func (f *fakePlatform) id() string {
+	f.ids++
+	return fmt.Sprint("sent-", f.ids)
 }
 func (f *fakePlatform) Typing(room) error { return nil }
 func (f *fakePlatform) Fetch(_ json.RawMessage, path string) error {
@@ -126,6 +147,12 @@ func newRig(t *testing.T) *rig {
 		sh(t, src, "git", "commit", "-q", "-m", "start")
 		sh(t, src, "git", "push", "-q", bare, "main")
 	}
+	return newBareRig(t, tmp, map[string]repo{site: {Base: "main", Preview: "https://{branch}.example.com"}})
+}
+
+// newBareRig is a rig for chats with these repos, which it doesn't create.
+func newBareRig(t *testing.T, tmp string, repos map[string]repo) *rig {
+	t.Helper()
 	r := &rig{t: t, out: &fakePlatform{}, contacts: map[string]string{}}
 	data := filepath.Join(tmp, "data")
 	for _, d := range []string{data, filepath.Join(tmp, "ws")} {
@@ -147,6 +174,9 @@ func newRig(t *testing.T) *rig {
 		giveUp:  answerWithin,
 		slots:   make(chan bool, maxParallel),
 		lanes:   map[string]*lane{},
+		asked:   map[string]question{},
+		refused: map[string]time.Time{},
+		quiet:   time.Minute,
 		people: &people{path: filepath.Join(tmp, "allowed.yaml"), contact: func(name, handle string) (bool, error) {
 			_, had := r.contacts[handle]
 			r.contacts[handle] = name
@@ -157,7 +187,7 @@ func newRig(t *testing.T) *rig {
 			projects: filepath.Join(data, "logins", "claude", "projects"),
 			logins:   filepath.Join(data, "logins"), home: filepath.Join(tmp, "home"), tmp: filepath.Join(tmp, "tmp"),
 			remote:   filepath.Join(tmp, "hub") + "/",
-			defaults: map[string]repo{site: {Base: "main", Preview: "https://{branch}.example.com"}},
+			defaults: repos,
 			preview:  func(context.Context, string) bool { return true },
 		},
 	}
@@ -171,6 +201,7 @@ func newRig(t *testing.T) *rig {
 		}
 		return answer, "conv-1", nil
 	}
+	r.people.later = r.spawn
 	if _, err := r.people.allow(owner, "Michael"); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +211,7 @@ func newRig(t *testing.T) *rig {
 func (r *rig) msg(from, text string) message {
 	r.n++
 	id := time.Now().Format(time.RFC3339Nano) + string(rune('a'+r.n))
-	return message{ID: id, Thread: id, Chat: room{ID: from, Members: []string{from}}, Sender: from, Text: text, Sent: time.Now().UnixMilli()}
+	return message{ID: id, Thread: id, Chat: room{ID: from, Members: []string{from}}, Sender: from, Text: text, Reply: json.RawMessage(`"` + id + `"`), Self: json.RawMessage(strconv.Quote(id)), Sent: time.Now().UnixMilli()}
 }
 
 func (r *rig) dm(from, text string) string { return r.deliver(r.msg(from, text)) }
@@ -197,7 +228,7 @@ func (r *rig) group(guid, name, from, text string) string {
 
 // inThread makes a message a reply in the thread that hangs from another.
 func inThread(root, m message) message {
-	m.Thread, m.InThread = root.ID, true
+	m.Thread, m.InThread, m.Reply = root.ID, true, root.Reply
 	return m
 }
 

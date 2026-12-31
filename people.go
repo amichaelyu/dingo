@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,8 @@ type people struct {
 	path    string
 	mu      sync.Mutex
 	contact func(name, handle string) (bool, error) // nil if the platform has no address book
+	later   func(func())                            // runs something on its own
+	adding  sync.Mutex                              // held while adding contacts
 }
 
 var nonDigits = regexp.MustCompile(`\D`)
@@ -104,17 +107,8 @@ func (p *people) allow(handle, name string) (string, error) {
 	if err := p.save(m); err != nil {
 		return "", err
 	}
-	if p.contact == nil {
-		return name + " is approved.", nil
-	}
-	added, err := p.contact(name, key)
-	switch {
-	case err != nil:
-		return fmt.Sprintf("%s is approved, but adding them to Contacts failed: %v", name, err), nil
-	case added:
-		return name + " is approved and in Contacts.", nil
-	}
-	return name + " is approved. They were already in Contacts.", nil
+	p.addContacts([]string{key})
+	return name + " is approved.", nil
 }
 
 // allowAll approves everyone in a group and adds them to its contacts. Their
@@ -139,33 +133,31 @@ func (p *people) allowAll(handles []string) string {
 	if err != nil {
 		return "Crikey, that didn't work: " + err.Error()
 	}
-	return fmt.Sprintf("Too easy. 🐾 Everyone here can ask me for things now (%d new). ", fresh) + p.addContacts(handles)
+	p.addContacts(handles)
+	return fmt.Sprintf("Too easy. 🐾 Everyone here can ask me for things now (%d new).", fresh)
 }
 
-// addContacts adds people to Contacts, by name where one is known.
-func (p *people) addContacts(handles []string) string {
+// addContacts adds people to Contacts, by name where one is known. That can take
+// long or get stuck on a permission prompt, so nothing waits for it.
+func (p *people) addContacts(handles []string) {
 	if p.contact == nil {
-		return ""
+		return
 	}
-	added, failed := 0, 0
-	for _, h := range handles {
-		name, ok := p.name(h)
-		if !ok {
-			name = h
+	handles = slices.Clone(handles)
+	p.later(func() {
+		p.adding.Lock()
+		defer p.adding.Unlock()
+		for _, h := range handles {
+			name, ok := p.name(h)
+			if !ok {
+				name = h
+			}
+			if _, err := p.contact(name, h); err != nil {
+				log.Printf("adding people to Contacts failed at %s, not trying the rest: %v", h, err)
+				return
+			}
 		}
-		ok, err := p.contact(name, h)
-		if err != nil {
-			log.Printf("adding %s to Contacts failed: %v", h, err)
-			failed++
-		} else if ok {
-			added++
-		}
-	}
-	reply := fmt.Sprintf("Added %d to Contacts.", added)
-	if failed > 0 {
-		reply += fmt.Sprintf(" %d couldn't be added to Contacts.", failed)
-	}
-	return reply
+	})
 }
 
 func (p *people) remove(handle string) error {
