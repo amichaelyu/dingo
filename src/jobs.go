@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ type job struct {
 
 	To   map[int]json.RawMessage `json:"to,omitempty"`   // messages that parts of the reply are for
 	Sent int                     `json:"sent,omitempty"` // parts of the reply that went out
+
+	Previews []work.Preview `json:"previews,omitempty"` // still to be added to the reply, see addPreviews
+	Last     string         `json:"last,omitempty"`     // id of the last text that went out
 
 	Failed bool      `json:"failed,omitempty"` // the reply says that it didn't work
 	marked chan bool // closed once the last reaction is on the message
@@ -212,7 +216,7 @@ func (d *dingo) fail(j *job, text string) {
 
 func (d *dingo) deliver(j *job) {
 	if d.trySend(j, false) == nil {
-		d.finish(j)
+		d.sent(j)
 		return
 	}
 	d.mu.Lock()
@@ -241,7 +245,7 @@ func (d *dingo) retry() {
 			} else if d.trySend(j, true) != nil {
 				left = append(left, j)
 			} else {
-				d.finish(j)
+				d.sent(j)
 			}
 		}
 		d.mu.Lock()
@@ -257,6 +261,61 @@ func (d *dingo) retry() {
 	}
 }
 
+// sent follows up on a reply that went out.
+func (d *dingo) sent(j *job) {
+	if len(j.Previews) == 0 {
+		d.finish(j)
+		return
+	}
+	d.spawn(func() { d.addPreviews(j) })
+}
+
+const (
+	building = "🐾 The preview is building."
+	// iMessage takes edits for 15 minutes.
+	editable = 14 * time.Minute
+)
+
+// addPreviews waits for a reply's previews and puts them in it, or in a text of their own if it
+// can't be edited.
+func (d *dingo) addPreviews(j *job) {
+	var lines []string
+	for _, p := range j.Previews {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+		if d.work.Shows(ctx, p) {
+			lines = append(lines, "🐾 Preview: "+p.URL)
+		} else if p.Updates() {
+			lines = append(lines, "I can't tell if the new version is up yet, so the preview may still show the one before: "+p.URL)
+		} else {
+			lines = append(lines, "The preview isn't up yet, so the build may have failed. It would be here: "+p.URL)
+		}
+		cancel()
+	}
+	found := strings.Join(lines, "\n\n")
+	parts := texts.SplitAnswer(j.Reply)
+	if d.client.Edits() && j.Last != "" && time.Since(j.At) < editable {
+		text := j.sign(strings.Replace(parts[len(parts)-1].Text, building, found, 1))
+		plain, markup := texts.Render(text)
+		err := d.client.Edit(j.Last, connect.Outgoing{To: j.Msg.Chat, Text: plain, HTML: markup})
+		if err == nil {
+			log.Printf("edited the reply: %q", found)
+			d.finish(j)
+			return
+		}
+		log.Printf("editing a reply: %v", err)
+	}
+	j.Previews, j.By, j.Sent, j.To, j.At = nil, "", 0, nil, time.Now()
+	d.answer(j, found)
+}
+
+// sign says whose answer it is, at the end of the last text.
+func (j *job) sign(text string) string {
+	if j.By == "" {
+		return text
+	}
+	return text + "\n\n*— " + j.By + "*"
+}
+
 // trySend sends a job's reply, repeating it for passing failures.
 func (d *dingo) trySend(j *job, again bool) (err error) {
 	defer func() {
@@ -268,13 +327,14 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 	parts := texts.SplitAnswer(j.Reply)
 	for try := 1; j.Sent < len(parts); try++ {
 		part := parts[j.Sent]
-		if j.By != "" && j.Sent == len(parts)-1 {
-			part.Text += "\n\n*— " + j.By + "*" // so people can tell who answered
+		if j.Sent == len(parts)-1 {
+			part.Text = j.sign(part.Text)
 		}
-		err := d.send(j, part, again)
+		id, err := d.send(j, part, again)
 		if err == nil {
 			log.Printf("replied: %q", part.Text)
-			if j.Sent++; j.Sent < len(parts) {
+			j.Last = id
+			if j.Sent++; j.Sent < len(parts) || len(j.Previews) > 0 {
 				d.saveJob(j) // so a restart doesn't repeat it
 			}
 			try = 0
@@ -290,13 +350,13 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 }
 
 // send sends one text. Replying to it then leads to its session.
-func (d *dingo) send(j *job, part texts.TextPart, again bool) error {
+func (d *dingo) send(j *job, part texts.TextPart, again bool) (id string, err error) {
 	plain, markup := texts.Render(part.Text)
 	under := j.Under
 	if to := j.To[part.To]; to != nil {
 		under = to
 	}
-	id, err := d.client.Send(connect.Outgoing{To: j.Msg.Chat, Text: plain, HTML: markup, Reply: under, Again: again})
+	id, err = d.client.Send(connect.Outgoing{To: j.Msg.Chat, Text: plain, HTML: markup, Reply: under, Again: again})
 	if err == nil && id != "" && j.Talk != "" {
 		key := j.Msg.Chat.ID
 		d.enqueue(key, func(c *work.Chat) {
@@ -306,12 +366,12 @@ func (d *dingo) send(j *job, part texts.TextPart, again bool) error {
 			}
 		})
 	}
-	return err
+	return id, err
 }
 
 // tell sends a passing remark. If it doesn't go out, the answer still will.
 func (d *dingo) tell(j *job, text string) {
-	if err := d.send(j, texts.TextPart{Text: text}, false); err != nil {
+	if _, err := d.send(j, texts.TextPart{Text: text}, false); err != nil {
 		log.Printf("sending %q: %v", text, err)
 		return
 	}

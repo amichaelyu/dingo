@@ -43,7 +43,9 @@ type fakePlatform struct {
 	down      int      // sends that fail because nobody can be reached
 	again     int      // sends that followed such a failure
 	ids       int
-	marks     []string // reactions, after the message they are on
+	marks     []string       // reactions, after the message they are on
+	at        map[string]int // where in sent each id is
+	fixed     bool           // texts can't be edited
 }
 
 func (f *fakePlatform) Threads() bool { return true }
@@ -77,7 +79,21 @@ func (f *fakePlatform) Send(o connect.Outgoing) (string, error) {
 		return "", connect.ErrUnreachable
 	}
 	f.sent = append(f.sent, text)
-	return f.id(), nil
+	id := f.id()
+	if f.at == nil {
+		f.at = map[string]int{}
+	}
+	f.at[id] = len(f.sent) - 1
+	return id, nil
+}
+
+func (f *fakePlatform) Edits() bool { return !f.fixed }
+
+func (f *fakePlatform) Edit(id string, o connect.Outgoing) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent[f.at[id]] = o.Text
+	return nil
 }
 
 func (f *fakePlatform) id() string {
@@ -732,12 +748,29 @@ func TestAPushedEditIsNotRepeatedAfterARestart(t *testing.T) {
 	}
 	r.work.Preview = func(context.Context, string) bool { panic("Dingo stopped") }
 	r.deliver(r.msg(owner, "change it"))
+	has(t, strings.Join(r.sent(), ""), "Fetched it!\n\n"+building)
+	r.work.Preview = func(context.Context, string) bool { return true }
 	r.resume()
 	r.wg.Wait()
 	if len(r.calls) != 1 || len(r.branches(site)) != 2 {
 		t.Fatalf("%d Claude runs, branches %v", len(r.calls), r.branches(site))
 	}
-	has(t, strings.Join(r.sent(), ""), "Fetched it!\n\n🐾 Preview, once it's built: https://")
+	if got := r.sent(); len(got) != 1 || r.jobs() != 0 {
+		t.Fatalf("sent %q, %d waiting", got, r.jobs())
+	}
+	has(t, r.sent()[0], "Fetched it!\n\n🐾 Preview: https://")
+	r.out.fixed = true
+	r.edit = func(dir string) string {
+		write(t, filepath.Join(dir, site, "page.md"), "two\n")
+		return "Again!"
+	}
+	r.dm(owner, "and again")
+	r.out.mu.Lock()
+	defer r.out.mu.Unlock()
+	if got := r.out.sent[len(r.out.sent)-1]; !strings.HasPrefix(got, "Again!\n\n"+building) {
+		t.Errorf("without edits it said %q", got)
+	}
+	has(t, strings.Join(r.out.told, "\n"), "🐾 Preview: https://")
 }
 
 // used sets when a chat was last used and gives it a conversation of n bytes.

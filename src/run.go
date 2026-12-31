@@ -832,27 +832,11 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		})
 		return
 	}
-	// The edit is pushed. If Dingo stops while the preview builds, this is what
-	// gets sent, instead of doing the edit twice.
-	var urls []string
-	for _, p := range previews {
-		urls = append(urls, p.URL)
-	}
-	d.settle(j, reply+"\n\n🐾 Preview, once it's built: "+strings.Join(urls, "\n")+question)
-	d.spawn(func() {
-		for _, p := range previews {
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
-			if d.work.Shows(ctx, p) {
-				reply += "\n\n🐾 Preview: " + p.URL
-			} else if p.Updates() {
-				reply += "\n\nI can't tell if the new version is up yet, so the preview may still show the one before: " + p.URL
-			} else {
-				reply += "\n\nThe preview isn't up yet, so the build may have failed. It would be here: " + p.URL
-			}
-			cancel()
-		}
-		d.answer(j, reply+question)
-	})
+	// The edit is pushed. If Dingo stops while the preview builds, it goes on from here instead
+	// of doing the edit twice.
+	j.Previews = previews
+	d.settle(j, reply+"\n\n"+building+question)
+	d.spawn(func() { d.deliver(j) })
 }
 
 // attachments saves a message's files where Claude can read them.

@@ -69,6 +69,9 @@ type Platform interface {
 	// Send returns errUnreachable if trying again right away is no use. The id
 	// is that of the sent message, if known.
 	Send(Outgoing) (id string, err error)
+	Edits() bool
+	// Edit replaces a text that Send returned the id of.
+	Edit(id string, o Outgoing) error
 	Typing(to Room) error
 	Reactions() bool
 	// React puts an emoji on a message, instead of any Dingo put there before.
@@ -83,6 +86,7 @@ var ErrUnreachable = errors.New("nobody there can be reached now")
 type request struct {
 	Type    string          `json:"type"`
 	Call    int             `json:"call"`
+	ID      string          `json:"id,omitempty"`
 	Chat    *Room           `json:"chat,omitempty"`
 	Text    string          `json:"text,omitempty"`
 	HTML    string          `json:"html,omitempty"`
@@ -254,6 +258,17 @@ func (c *connector) Send(o Outgoing) (string, error) {
 	}
 	e, err := c.call(r, 3*time.Minute)
 	return e.ID, err
+}
+
+func (c *connector) Edits() bool { return c.Can("edits") }
+
+func (c *connector) Edit(id string, o Outgoing) error {
+	r := request{Type: "edit", ID: id, Chat: &o.To, Text: o.Text}
+	if c.Can("formatting") {
+		r.HTML = o.HTML
+	}
+	_, err := c.call(r, 3*time.Minute)
+	return err
 }
 
 func (c *connector) Typing(to Room) error {

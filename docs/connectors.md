@@ -26,7 +26,7 @@ connector: [bin/my-connector, run]
 First, once connected:
 
 ```json
-{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts","formatting","reactions","receipts"]}
+{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts","formatting","reactions","receipts","edits"]}
 ```
 
 `features` lists what the platform can do. Dingo does without the rest.
@@ -72,6 +72,7 @@ Each has a number in `call`. Answer every one, in any order:
 | `type` | Fields | What to do |
 |---|---|---|
 | `send` | `chat`, `text`, maybe `html`, `reply`, `again` | Send the text. With `formatting`, `html` is the same text with `<b>`, `<i>`, `<s>` and `<br>`. With `reply`, in that thread. Answer with the new message's `id`, so people can reply to it |
+| `edit` | `chat`, `id`, `text`, maybe `html` | Replace the text of the message that `send` gave this `id`. Only with `edits`; without it Dingo sends what it wants to add as a new text |
 | `typing` | `chat` | Show that Dingo is typing, for about a minute. Only with `typing` |
 | `react` | `chat`, `self`, `emoji` | Put the emoji on the message, in place of the one before. Only with `reactions`; without it Dingo sends short remarks instead |
 | `read` | `chat`, `self` | Show the sender that Dingo read the message. Only with `receipts` |

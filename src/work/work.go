@@ -373,9 +373,9 @@ var commitLine = regexp.MustCompile(`(?m)^\s*COMMIT:\s*(.+?)\s*$`)
 
 // Preview is a repo's preview, and what it should show.
 type Preview struct {
-	URL    string
-	repo   string
-	commit string // set if the address showed an earlier change before
+	URL    string `json:"url"`
+	Repo   string `json:"repo"`
+	Commit string `json:"commit,omitempty"` // set if the address showed an earlier change before
 }
 
 // Result is what came of a request.
@@ -560,7 +560,7 @@ func (w *Worker) push(ctx context.Context, c *Chat, name, summary string) (note 
 		}
 	}
 	if branch != "" {
-		preview.commit = commit
+		preview.Commit = commit
 	} else {
 		if branch, err = w.freeBranch(ctx, c, name, summary); err != nil {
 			return "", preview, err
@@ -580,7 +580,7 @@ func (w *Worker) push(ctx context.Context, c *Chat, name, summary string) (note 
 	if r.Preview == "" {
 		return fmt.Sprintf("🐾 Changes: https://github.com/%s/compare/%s...%s", name, r.Base, branch), preview, nil
 	}
-	preview.URL, preview.repo = strings.ReplaceAll(r.Preview, "{branch}", branch), name
+	preview.URL, preview.Repo = strings.ReplaceAll(r.Preview, "{branch}", branch), name
 	return "", preview, nil
 }
 

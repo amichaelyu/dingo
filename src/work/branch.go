@@ -66,13 +66,13 @@ func (w *Worker) sameBranch(ctx context.Context, c *Chat, name string) string {
 // Shows waits until a preview shows its change. The address of one that was there before answers
 // all along, so for that it goes by what the host reports to GitHub about the commit.
 func (w *Worker) Shows(ctx context.Context, p Preview) bool {
-	if p.commit == "" || w.Gh == nil {
+	if p.Commit == "" || w.Gh == nil {
 		return w.Preview(ctx, p.URL)
 	}
 	for {
-		out, err := w.Gh(ctx, "api", "repos/"+p.repo+"/commits/"+p.commit+"/check-runs", "--jq", `.check_runs[] | select(.conclusion == "success") | .output.summary`)
+		out, err := w.Gh(ctx, "api", "repos/"+p.Repo+"/commits/"+p.Commit+"/check-runs", "--jq", `.check_runs[] | select(.conclusion == "success") | .output.summary`)
 		if err != nil {
-			log.Printf("looking for the preview of %s: %v", p.repo, err)
+			log.Printf("looking for the preview of %s: %v", p.Repo, err)
 		} else if strings.Contains(out, p.URL) {
 			return w.Preview(ctx, p.URL)
 		}
@@ -85,7 +85,7 @@ func (w *Worker) Shows(ctx context.Context, p Preview) bool {
 }
 
 // Updates is whether the preview's address showed an earlier change before.
-func (p Preview) Updates() bool { return p.commit != "" }
+func (p Preview) Updates() bool { return p.Commit != "" }
 
 // freeBranch is a branch name for a change that nothing uses yet. A preview
 // can outlive its branch, and would pass for the new one.
