@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/amichaelyu/dingo/src/util"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/util"
+	"dingo/src/work"
 )
 
 // Each chat has a memory.md with key details, one per line, that its agents

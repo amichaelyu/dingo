@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
+	"dingo/src/agents"
 )
 
 func TestStop(t *testing.T) {

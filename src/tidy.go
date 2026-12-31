@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/work"
 )
 
 const (

@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/connect"
-	"github.com/amichaelyu/dingo/src/texts"
-	"github.com/amichaelyu/dingo/src/util"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/agents"
+	"dingo/src/connect"
+	"dingo/src/texts"
+	"dingo/src/util"
+	"dingo/src/work"
 )
 
 // talker makes the fake agent keep separate conversations, S1, S2 and so on.
@@ -151,8 +151,8 @@ func TestOnlyTheOwnerChangesAgents(t *testing.T) {
 	if a := ran(g(robin, "@dingo hi")); a != "claude" {
 		t.Fatalf("the default is %s", a)
 	}
-	has(t, r.deliver(g(robin, "@dingo codex")), "only Michael")
-	has(t, r.dm(robin, "default codex"), "only Michael")
+	has(t, r.deliver(g(robin, "@dingo codex")), "only Alex")
+	has(t, r.dm(robin, "default codex"), "only Alex")
 	if a := ran(g(robin, "@dingo codex hi")); a != "codex" {
 		t.Fatalf("picking one for a session ran %s", a)
 	}
@@ -296,7 +296,7 @@ func TestPartsOfAnAnswer(t *testing.T) {
 	if r.out.thread != string(first.Reply) {
 		t.Fatalf("the second part went under %q", r.out.thread)
 	}
-	has(t, r.calls[1].prompt, "Message 2 from Michael")
+	has(t, r.calls[1].prompt, "Message 2 from Alex")
 
 	// A part that went out isn't sent again when a later one fails.
 	before := len(r.sent())
@@ -312,6 +312,6 @@ func TestPartsOfAnAnswer(t *testing.T) {
 func TestOldChatsAreUpgraded(t *testing.T) {
 	r := talker(t)
 	key := r.msg(owner, "").Chat.ID
-	r.st.Chats[key] = &work.Chat{ID: util.Hash(key), Title: "Michael", Dir: "Michael", Claude: "old-one"}
+	r.st.Chats[key] = &work.Chat{ID: util.Hash(key), Title: "Alex", Dir: "Alex", Claude: "old-one"}
 	r.want("the first message", r.msg(owner, "hi"), "old-one")
 }

@@ -5,6 +5,6 @@
 // config.yaml, allowed.yaml, chats/ (settings), data/ (state), ws/ (workspace).
 package main
 
-import dingo "github.com/amichaelyu/dingo/src"
+import dingo "dingo/src"
 
 func main() { dingo.Main() }

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/amichaelyu/dingo/src/agents"
+	"dingo/src/agents"
 )
 
 func TestAgentCommand(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/util"
 )
 
 // folderName turns a group or person's name into a safe folder name.

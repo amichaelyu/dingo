@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/agents"
+	"dingo/src/util"
 )
 
 // Claude's login on this Mac is in the Keychain, which the sandbox can't open.

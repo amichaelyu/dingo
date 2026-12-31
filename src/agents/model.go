@@ -33,7 +33,7 @@ func claudeEffort(o Options, id string) string {
 	if id == "" || o.Home == "" {
 		return ""
 	}
-	for _, projects := range []string{"projects", ".claude/projects"} { // its own login, or Michael's
+	for _, projects := range []string{"projects", ".claude/projects"} { // its own login, or the owner's
 		files, _ := filepath.Glob(filepath.Join(o.Home, projects, "*", id+".jsonl"))
 		for _, f := range files {
 			b, err := os.ReadFile(f)

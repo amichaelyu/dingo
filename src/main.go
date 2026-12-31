@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/amichaelyu/dingo/src/people"
+	"dingo/src/people"
 )
 
 const usage = `usage: dingo <command>

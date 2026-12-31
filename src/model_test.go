@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/amichaelyu/dingo/src/agents"
+	"dingo/src/agents"
 )
 
 func TestTheModelIsInTheSignature(t *testing.T) {

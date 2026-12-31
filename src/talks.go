@@ -4,10 +4,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/connect"
-	"github.com/amichaelyu/dingo/src/people"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/agents"
+	"dingo/src/connect"
+	"dingo/src/people"
+	"dingo/src/work"
 )
 
 const (
@@ -92,7 +92,7 @@ func (d *dingo) pickTalk(c *work.Chat, j *job, named *agents.Agent) (key string,
 
 // current is the talk that a message outside a thread carries on with.
 func (d *dingo) current(c *work.Chat, group bool, sender string) (key string) {
-	ours := func(t *work.Talk) bool { return t.Named || t.Agent == d.agentFor(c).Cmd } // or Michael changed the agent since
+	ours := func(t *work.Talk) bool { return t.Named || t.Agent == d.agentFor(c).Cmd } // or the owner changed the agent since
 	if !group {
 		if t := c.Talks[c.Latest]; t != nil && ours(t) {
 			return c.Latest
@@ -136,7 +136,7 @@ func (d *dingo) agentFor(c *work.Chat) *agents.Agent {
 	return agents.All[agents.DefaultAgent]
 }
 
-// agentCommand recognizes Michael's texts about agents: "codex" alone, "use
+// agentCommand recognizes the owner's texts about agents: "codex" alone, "use
 // codex" and "use default" for this chat, "default codex" for every chat,
 // "login codex", and "agent".
 func agentCommand(text string) (verb string, a *agents.Agent) {

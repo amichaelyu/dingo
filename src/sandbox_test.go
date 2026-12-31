@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/agents"
+	"dingo/src/util"
 )
 
 // box is a sandbox with bash as the agent.
@@ -160,7 +160,7 @@ func TestAProjectFolderSwappedForALink(t *testing.T) {
 	r.dm(owner, "hello")
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "site", "keep"), "k")
-	club := filepath.Join(r.work.Ws, "Michael", "club")
+	club := filepath.Join(r.work.Ws, "Alex", "club")
 	if err := os.RemoveAll(club); err != nil {
 		t.Fatal(err)
 	}

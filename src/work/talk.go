@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/connect"
+	"dingo/src/agents"
+	"dingo/src/connect"
 )
 
 const heardMax = 60 // messages of a session that can still be replied to

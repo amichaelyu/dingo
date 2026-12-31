@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/util"
 
 	"gopkg.in/yaml.v3"
 )

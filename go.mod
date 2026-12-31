@@ -1,4 +1,4 @@
-module github.com/amichaelyu/dingo
+module dingo
 
 go 1.26.0
 

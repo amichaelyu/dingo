@@ -1,3 +1,6 @@
 dist/
 .codegraph/
 .DS_Store
+config.yaml
+allowed.yaml
+names.yaml

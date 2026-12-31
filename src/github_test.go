@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/agents"
+	"dingo/src/work"
 )
 
 // hubRig is a rig whose GitHub program is a fake that notes what it is asked.

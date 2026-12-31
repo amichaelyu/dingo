@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/connect"
+	"dingo/src/agents"
+	"dingo/src/connect"
 )
 
 // FuzzConversation plays random conversations. Each three bytes are a message:

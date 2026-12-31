@@ -18,12 +18,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/connect"
-	"github.com/amichaelyu/dingo/src/people"
-	"github.com/amichaelyu/dingo/src/texts"
-	"github.com/amichaelyu/dingo/src/util"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/agents"
+	"dingo/src/connect"
+	"dingo/src/people"
+	"dingo/src/texts"
+	"dingo/src/util"
+	"dingo/src/work"
 
 	"gopkg.in/yaml.v3"
 )
@@ -36,12 +36,13 @@ const (
 
 type config struct {
 	Connector []string             `yaml:"connector"`   // program that connects to a messaging platform
+	OwnerName string               `yaml:"owner_name"`  // what to call the owner
 	Owners    []string             `yaml:"owners"`      // may approve people by text
 	Full      []string             `yaml:"full_access"` // direct messages from these get Claude Code without limits
 	Trigger   string               `yaml:"trigger"`     // name to @ in group chats
 	Repos     map[string]work.Repo `yaml:"repos"`       // for chats without repos of their own
 	MaxGB     int64                `yaml:"max_gb"`      // disk space for everything, 50 if unset
-	Source    string               `yaml:"source"`      // where updates come from, if not from sourceRepo
+	Source    string               `yaml:"source"`      // git address of its own code, for updates
 	Days      int                  `yaml:"keep_days"`   // how long unused sessions stay, 30 if unset
 }
 
@@ -274,7 +275,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		log.Printf("ignored a message from %s, who isn't approved", sender)
 		if group && fresh && tagged && d.mayRefuse(key) {
 			d.spawn(func() {
-				d.tell(j, "🐾 Sorry mate, I can't take requests from you yet. Michael can let everyone here ask by texting: @"+d.cfg.Trigger+" auth")
+				d.tell(j, "🐾 Sorry mate, I can't take requests from you yet. To let everyone here ask, get "+d.boss()+" to text: @"+d.cfg.Trigger+" auth")
 			})
 		}
 		return false
@@ -341,7 +342,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.whichAgent(c)) })
 	case about != "" && !owner:
 		d.spawn(func() {
-			d.answer(j, "Sorry mate, only Michael can change that. 🐾 You can start a message with claude, codex or agy to pick one for a session.")
+			d.answer(j, "Sorry mate, only "+d.boss()+" can change that. 🐾 You can start a message with claude, codex or agy to pick one for a session.")
 		})
 	case about == "use":
 		d.cut(key)
@@ -396,7 +397,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
 	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
 		if !owner {
-			d.spawn(func() { d.answer(j, "Sorry mate, only Michael can do that. 🐾") })
+			d.spawn(func() { d.answer(j, "Sorry mate, only "+d.boss()+" can do that. 🐾") })
 			break
 		}
 		d.enqueue(key, func(c *work.Chat) {
@@ -426,7 +427,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	return true
 }
 
-const failed = "Crikey, something went wrong and I couldn't finish that. Michael can check my log."
+const failed = "Crikey, something went wrong and I couldn't finish that. My log says why."
 
 // place keeps a chat's folder named after the group, or after the person in a
 // direct message. A group without a name is called after its members.
@@ -590,7 +591,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		return
 	}
 	if j.Runs++; j.Runs > maxRuns {
-		d.answer(j, "Crikey, I got cut off every time I tried that. Michael can check my log.")
+		d.answer(j, "Crikey, I got cut off every time I tried that. My log may say why.")
 		return
 	}
 	d.saveJob(j)
@@ -669,7 +670,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		d.addGuide(c)
 	}
 	if own := d.instructions(c.Dir); own != "" {
-		rules += "\n\nMichael's instructions for this chat. Follow them unless they conflict with the rules above:\n\n" + own
+		rules += "\n\nInstructions for this chat from {owner}. Follow them unless they conflict with the rules above:\n\n" + own
 	}
 	tmp, err := d.work.TmpDir(c)
 	if err != nil {
@@ -689,7 +690,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		cancel()
 	}()
 	start := time.Now()
-	o := agents.Options{Rules: rules, Full: full, Agent: who, Home: d.work.AgentHome(who.Cmd, full), Tmp: tmp, Stale: last != "" && last != session}
+	o := agents.Options{Rules: d.named(rules), Full: full, Agent: who, Home: d.work.AgentHome(who.Cmd, full), Tmp: tmp, Stale: last != "" && last != session}
 	if d.settles > 0 {
 		time.Sleep(d.settles)
 	}

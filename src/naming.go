@@ -3,10 +3,12 @@ package dingo
 import (
 	"errors"
 	"log"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
-	"github.com/amichaelyu/dingo/src/people"
+	"dingo/src/people"
 )
 
 // requester is how commits name whoever asked. It is "" for an owner, whose
@@ -53,4 +55,27 @@ func (d *dingo) learnName(sender, answer string, said []string) string {
 		log.Printf("%s goes by %s", sender, name)
 	}
 	return answer
+}
+
+// boss is what to call the owner: the name in config.yaml, or the one they are
+// approved under.
+func (d *dingo) boss() string {
+	if d.cfg.OwnerName != "" {
+		return d.cfg.OwnerName
+	}
+	for _, h := range slices.Sorted(maps.Keys(d.owners)) {
+		if name := d.people.Called(h); name != "" {
+			return name
+		}
+	}
+	return "the owner"
+}
+
+// named fills in the owner's name and where Dingo's code is.
+func (d *dingo) named(text string) string {
+	source := d.cfg.Source
+	if source == "" {
+		source = "(source isn't set in config.yaml)"
+	}
+	return strings.NewReplacer("{owner}", d.boss(), "{source}", source).Replace(text)
 }

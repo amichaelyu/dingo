@@ -5,5 +5,5 @@ set -eo pipefail
 cd "$(dirname "$0")"
 go build -o dist/dingo .
 if [ -n "$CODESIGN_IDENTITY" ]; then
-	codesign --force --sign "$CODESIGN_IDENTITY" --identifier dingo dist/dingo
+	codesign --force --sign "$CODESIGN_IDENTITY" --identifier "${CODESIGN_ID:-dingo}" dist/dingo
 fi

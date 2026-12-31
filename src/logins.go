@@ -11,17 +11,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/agents"
+	"dingo/src/util"
 )
 
-// Everything runs on Michael's subscriptions, with the logins of this Mac.
+// Everything runs on the owner's subscriptions, with the logins of this Mac.
 // Antigravity's is in the Keychain, which the sandbox can't open, so chats
 // without full access have a second one in data/logins/agy. Claude's is too, but
-// Dingo passes that on, see pass.go. Michael signs in by texting "login" and an
+// Dingo passes that on, see pass.go. The owner signs in by texting "login" and an
 // agent.
 
-// pending is a sign-in that is waiting for Michael.
+// pending is a sign-in that is waiting for the owner.
 type pending struct {
 	agent  *agents.Agent
 	stdin  io.WriteCloser

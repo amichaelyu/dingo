@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/amichaelyu/dingo/src/connect"
-	"github.com/amichaelyu/dingo/src/people"
-	"github.com/amichaelyu/dingo/src/util"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/connect"
+	"dingo/src/people"
+	"dingo/src/util"
+	"dingo/src/work"
 
 	"gopkg.in/yaml.v3"
 )
@@ -158,7 +158,7 @@ func (d *dingo) removeMember(handle string) (chats int) {
 // that one points to it. Each is written once, so both can be edited.
 func (d *dingo) addGuide(c *work.Chat) {
 	for name, text := range map[string]string{
-		"AGENTS.md": strings.ReplaceAll(guide, "{root}", filepath.Dir(d.work.Ws)),
+		"AGENTS.md": d.named(strings.ReplaceAll(guide, "{root}", filepath.Dir(d.work.Ws))),
 		"CLAUDE.md": "@AGENTS.md\n",
 	} {
 		path := filepath.Join(d.work.Root(c), name)

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/connect"
+	"dingo/src/agents"
+	"dingo/src/connect"
 )
 
 // gated is a talker whose agent waits until it is let through, with quick
@@ -48,7 +48,7 @@ func TestTextsInARowAreOneRequest(t *testing.T) {
 	if len(r.calls) != 1 || len(r.sent()) != 1 || r.jobs() != 0 {
 		t.Fatalf("%d requests, sent %q, %d left", len(r.calls), r.sent(), r.jobs())
 	}
-	for _, s := range []string{"Message 1 from Michael:\n\nwhat's the password", "Message 2 from Michael:\n\nfor the preview", "Message 3", "1.png"} {
+	for _, s := range []string{"Message 1 from Alex:\n\nwhat's the password", "Message 2 from Alex:\n\nfor the preview", "Message 3", "1.png"} {
 		has(t, r.calls[0].prompt, s)
 	}
 	for _, m := range []connect.Message{a, b, c} {

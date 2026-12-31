@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/people"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/agents"
+	"dingo/src/people"
+	"dingo/src/work"
 )
 
 // People often finish a thought in the next text. Those that quickly follow one

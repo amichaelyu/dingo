@@ -16,8 +16,8 @@ func TestAsksForNamesUntilGiven(t *testing.T) {
 		t.Errorf("asked the owner: %q", got)
 	}
 	r.group("G", "Web", robin, "@dingo hello")
-	r.answering("", "G'day.\nNAME: Michael")
-	has(t, r.group("G", "Web", robin, "michael"), "already know a Michael") // no tag: it answers the question
+	r.answering("", "G'day.\nNAME: Alex")
+	has(t, r.group("G", "Web", robin, "alex"), "already know a Alex") // no tag: it answers the question
 	r.answering("", "G'day.\nNAME: Bob")
 	r.group("G", "Web", robin, "@dingo what's in the file")
 	if got := r.people.Called(robin); got != "" {

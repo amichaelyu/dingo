@@ -7,10 +7,10 @@ import (
 
 func TestBranchNames(t *testing.T) {
 	for summary, want := range map[string]string{
-		"Add photos to the gallery":                          "add-photos-to-gallery",
+		"Add photos to the gallery":             "add-photos-to-gallery",
 		"Shorten the intro on the gallery page": "shorten-intro-on-gallery",
-		"Fix Michael's typo":                                 "fix-michaels-typo",
-		"更新":                                                 "update",
+		"Fix Alex's typo":                       "fix-alexs-typo",
+		"更新":                                    "update",
 	} {
 		if got := branchName(summary); got != want || len(got) > maxBranch {
 			t.Errorf("%q is %q, want %q", summary, got, want)

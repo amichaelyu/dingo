@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/agents"
-	"github.com/amichaelyu/dingo/src/connect"
-	"github.com/amichaelyu/dingo/src/people"
-	"github.com/amichaelyu/dingo/src/util"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/agents"
+	"dingo/src/connect"
+	"dingo/src/people"
+	"dingo/src/util"
+	"dingo/src/work"
 )
 
 // These tests use no network, messaging platform or agent: those are fakes, and
@@ -28,7 +28,7 @@ import (
 
 const (
 	owner  = "+15550000001"
-	robin   = "+15550000002"
+	robin  = "+15550000002"
 	sam    = "+15550000003"
 	site   = "club/site"
 	secret = "club/secret"
@@ -216,7 +216,7 @@ func newBareRig(t *testing.T, tmp string, repos map[string]work.Repo) *rig {
 	}
 	r.people.Later = r.spawn
 	t.Cleanup(func() { r.wg.Wait() }) // or it still writes while its folder is removed
-	if _, err := r.people.Allow(owner, "Michael"); err != nil {
+	if _, err := r.people.Allow(owner, "Alex"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -369,7 +369,7 @@ func TestAllowAddsToContacts(t *testing.T) {
 func TestAuthEveryone(t *testing.T) {
 	r := newRig(t)
 	r.dm(owner, "allow "+robin+" Robin")
-	has(t, r.group("G", "Web", robin, "@dingo auth"), "only Michael")
+	has(t, r.group("G", "Web", robin, "@dingo auth"), "only Alex")
 	if _, ok := r.people.Name(sam); ok {
 		t.Fatal("a non-owner used auth")
 	}
@@ -519,7 +519,7 @@ func TestFolderPerChat(t *testing.T) {
 	r.dm(owner, "allow "+robin+" Robin")
 	r.dm(owner, "allow "+sam+" Sam")
 	r.deliver(unnamed)
-	want := []string{"Michael", "My Web", "my web 2", "Michael, Robin, Sam"}
+	want := []string{"Alex", "My Web", "my web 2", "Alex, Robin, Sam"}
 	for i, w := range want {
 		if got := filepath.Base(r.calls[i].dir); got != w {
 			t.Errorf("chat %d is in %q, want %q", i, got, w)
@@ -805,13 +805,13 @@ func TestOldestSessionsGoWhenSpaceRunsOut(t *testing.T) {
 func TestSessionsWithoutADateAreKept(t *testing.T) {
 	r := newRig(t)
 	r.dm(owner, "hello")
-	r.used("Michael", 0, 1)
+	r.used("Alex", 0, 1)
 	for key, l := range r.lanes {
 		l.c.Used = time.Time{}
 		r.publish(key, l.c)
 	}
 	r.tidy(time.Now())
-	if !util.Exists(filepath.Join(r.work.Ws, "Michael")) {
+	if !util.Exists(filepath.Join(r.work.Ws, "Alex")) {
 		t.Fatal("a session without a date was removed")
 	}
 }
@@ -834,11 +834,11 @@ func TestChatSettingsAreFiles(t *testing.T) {
 	r.group("B", "Other", robin, "hi all")
 	people := read(t, r.settings("Web", "people.yaml"))
 	has(t, people, sam)
-	has(t, people, "Michael")
+	has(t, people, "Alex")
 	if got := r.group("A", "Web", sam, "@dingo hello"); got != "" {
 		t.Fatalf("answered before being given access: %q", got)
 	}
-	// This is what Claude does in Michael's chat; the base branch may be left out.
+	// This is what Claude does in Alex's chat; the base branch may be left out.
 	write(t, r.settings("Web", "access.yaml"), "repos:\n  Club/Secret: {}\npeople: [\""+sam+"\"]\n")
 	write(t, r.settings("Web", "AGENTS.md"), "Always say please.\n")
 	r.group("A", "Web", sam, "@dingo hello")
@@ -954,11 +954,11 @@ func TestFullAccessWorkIsNotRepeated(t *testing.T) {
 
 func TestNumbersCanBeWrittenAnyWay(t *testing.T) {
 	for in, want := range map[string]string{
-		"allow (555) 000-0002 Robin F":   "allow " + robin + " Robin F",
-		"Allow 5550000002 Robin":         "allow " + robin + " Robin",
-		"allow +1 555 000 0002, Robin":   "allow " + robin + " Robin",
+		"allow (555) 000-0002 Robin F":  "allow " + robin + " Robin F",
+		"Allow 5550000002 Robin":        "allow " + robin + " Robin",
+		"allow +1 555 000 0002, Robin":  "allow " + robin + " Robin",
 		"allow +44 20 7946 0958 Sam":    "allow +442079460958 Sam",
-		"allow Robin@Example.com Robin":   "allow robin@example.com Robin",
+		"allow Robin@Example.com Robin": "allow robin@example.com Robin",
 		"remove 555-000-0002":           "remove " + robin + " ",
 		"LIST":                          "list  ",
 		"allow people to sign up":       "  ",

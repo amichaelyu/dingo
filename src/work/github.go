@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/texts"
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/texts"
+	"dingo/src/util"
 )
 
 // Everyone who may ask for changes to a repo may use the rest of GitHub for it
 // too. Agents have no login there: they end an answer with a line that says
-// what to do, and Dingo does it, as Michael. The words of the people in the
+// what to do, and Dingo does it, as the owner. The words of the people in the
 // chat have to call for it as well, so that nothing an agent reads in a file,
 // an issue or on a web page can.
 

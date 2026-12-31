@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/util"
 )
 
 // Preview addresses are made of the branch name, and some hosts cut that off

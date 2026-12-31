@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/connect"
-	"github.com/amichaelyu/dingo/src/texts"
-	"github.com/amichaelyu/dingo/src/util"
-	"github.com/amichaelyu/dingo/src/work"
+	"dingo/src/connect"
+	"dingo/src/texts"
+	"dingo/src/util"
+	"dingo/src/work"
 )
 
 const (

@@ -24,17 +24,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/amichaelyu/dingo/src/util"
+	"dingo/src/util"
 )
 
-// Agent is a command line program that can do the work, on Michael's subscription.
+// Agent is a command line program that can do the work, on the owner's subscription.
 type Agent struct {
 	Cmd    string // also its name in texts and in saved state
 	Name   string // what people call it
 	Login  []string
 	Status []string // exits with 0 when signed in
 	// ask returns the arguments and input for one request. None of them stop to
-	// ask for permission: outside Michael's own chat, a sandbox sets the limits.
+	// ask for permission: outside the owner's own chat, a sandbox sets the limits.
 	Ask func(prompt, resume string, o Options) (args []string, stdin string)
 	// answer reads what it printed.
 	answer func(out []byte) (text, id string, err error)

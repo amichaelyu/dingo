@@ -17,10 +17,12 @@ config.yaml
 
 ```yaml
 connector: [bin/my-connector, run]
+owner_name: Alex
 owners: ["+15551234567"]        # may approve people and change settings
 full_access: ["+15551234567"]   # their direct messages get an agent without limits
 trigger: dingo                  # @dingo in groups
 max_gb: 50
+source: git@github.com:me/dingo.git   # its own code, to update itself from
 repos:
   owner/name:
     base: main
