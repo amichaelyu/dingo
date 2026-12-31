@@ -29,6 +29,10 @@ owner's phone <--- "Sign in to example.com?", on its own channel ----+  +-> bw (
   sign-in, fill and send is approved, ordinary details too.
 - The second Claude checks each address first. "Bad" stops it, anything else is shown
   with the approval.
+- The Claude that sees web pages isn't Dingo's own. `dingo-web task` starts one whose only
+  tools are the broker's commands and web search. Dingo's Claude, which can do anything on
+  the Mac, only passes on the task and gets the answer. That answer can still carry a
+  page's words, so this lowers the risk and doesn't replace the broker's own user.
 - The site list is the vault itself: a login only goes to exactly an address saved with it.
 - Claude helps when the broker is stuck: it gets the empty fields and says which is which. Code
   checks that, and the approval shows each detail next to the field's own label.

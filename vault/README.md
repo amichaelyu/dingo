@@ -3,8 +3,9 @@
 Lets Dingo use websites as its owner without any cloud model seeing a password, address or
 SSN. The reasons behind it are in [docs/vault.md](../docs/vault.md).
 
-- **Claude** runs the show: it opens pages, reads them, types ordinary text, and says which
-  field is which when the broker is stuck.
+- **A Claude with only these tools** (`src/tools.ts`) does the task: it opens pages, reads them,
+  types ordinary text, and says which field is which when the broker is stuck. It has web
+  search but no shell and no files, so a page that tricks it can't reach the Mac.
 - **A second Claude** checks a site's address before anything private goes there. If it
   says the site is fake, nothing goes in. Otherwise its opinion goes into the approval.
 - **The broker** (`src/broker.ts`) holds the browser and the vault, and types the values.
@@ -29,5 +30,5 @@ To update it, build again and run `sudo ./setup.sh`. Dingo's own updates don't t
 
 ## Use
 
-`dingo-web help` lists the commands. What was done is in `~/.config/dingo-vault/log.jsonl`
+`dingo-web task "what to do"` starts that Claude and prints its answer. What was done is in `~/.config/dingo-vault/log.jsonl`
 of the broker's user, without any values.
