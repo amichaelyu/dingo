@@ -112,7 +112,9 @@ func codexAsk(prompt, resume string, o Options) ([]string, string) {
 		args = append(args, "resume")
 	}
 	args = append(args, "--json", "--skip-git-repo-check", "-c", "developer_instructions="+quote(o.Rules))
-	if o.Full {
+	if o.Full && !o.held {
+		args = append(args, "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`)
+	} else if o.Full {
 		args = append(args, "-c", `sandbox_mode="workspace-write"`, "-c", "sandbox_workspace_write.network_access=true")
 	} else {
 		files := `":minimal"="read",":workspace_roots"={"."="write"},"/private/tmp"="deny",` + quote(o.Tmp) + `="write"`
@@ -307,6 +309,19 @@ var wrapped = regexp.MustCompile(`(?m)exec "(/[^"]+)"`)
 
 // Ask runs one request.
 func Ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id string, err error) {
+	if o.Agent.Cmd != "codex" || !o.Full {
+		return ask(ctx, dir, prompt, resume, o)
+	}
+	o.held = codexIsHeld(o.Home)
+	if text, id, err = ask(ctx, dir, prompt, resume, o); errors.Is(err, errHeld) {
+		holdCodex(o.Home)
+		o.held = true
+		return ask(ctx, dir, prompt, resume, o)
+	}
+	return text, id, err
+}
+
+func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id string, err error) {
 	if !o.Full {
 		o.Rules += sandboxRules
 	}
@@ -349,6 +364,14 @@ func Ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 		cmd.Stdout = events
 		runErr = cmd.Run()
 		out = events.done()
+	} else if o.Agent.Cmd == "codex" && o.Full && !o.held {
+		events := &heldWatch{cmd: cmd}
+		cmd.Stdout = events
+		runErr = cmd.Run()
+		if events.held {
+			return "", "", errHeld
+		}
+		out = events.out.Bytes()
 	} else {
 		out, runErr = cmd.Output()
 	}
@@ -461,6 +484,8 @@ func tunnel(w http.ResponseWriter, r *http.Request) {
 
 // Options is how Claude is run for one request.
 type Options struct {
+	held bool // Codex has to keep its own sandbox on, see held.go
+
 	Rules string
 	Full  bool // every tool, no permission checks, the user's own settings
 

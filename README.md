@@ -67,8 +67,9 @@ commands they run can do:
 
 - **Direct messages from `full_access` have no sandbox.** An agent there can do
   anything you can, so only list yourself.
-- **Codex uses its own sandbox**, set to the same limits, because some ChatGPT
-  workspaces require it.
+- **Codex uses its own sandbox**, set to the same limits. With `full_access` a
+  personal ChatGPT account has none, like the others. Some workspaces insist on it,
+  and then Codex can only change files in that chat's folder.
 - **It isn't a guarantee.** A malicious page or package could still get an agent to
   send out the files of that chat, so keep secrets out of its repos.
 
