@@ -3,6 +3,7 @@ package work
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -108,7 +109,7 @@ func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agen
 		go w.keepPass(ctx, o.Home)
 	}
 	if o.Agent.Cmd == "agy" && !o.Full {
-		if err := w.giveAgyLogin(o.Home); err != nil {
+		if err := w.giveAgyLogin(ctx, o.Home); err != nil {
 			return "", "", err
 		}
 	}
@@ -131,24 +132,65 @@ func (w *Worker) keepPass(ctx context.Context, home string) {
 	}
 }
 
-// giveAgyLogin puts this Mac's Antigravity login in home, unless a newer one is
-// there: without the Keychain it looks for it under another name.
-func (w *Worker) giveAgyLogin(home string) error {
-	from := filepath.Join(w.Home, agents.AgyFolder, "antigravity-oauth-token-unified")
-	to := filepath.Join(home, agents.AgyFolder, "antigravity-oauth-token")
-	ours, err := os.Stat(from)
+// agyLogin reads this Mac's Antigravity login: from its file, or the Keychain.
+func (w *Worker) agyLogin(ctx context.Context) ([]byte, error) {
+	if b, err := os.ReadFile(filepath.Join(w.Home, agents.AgyFolder, "antigravity-oauth-token-unified")); err == nil {
+		return b, nil
+	}
+	out, err := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", "gemini", "-a", "antigravity-unified", "-w").Output()
 	if err != nil {
-		return agents.Error{Text: "Antigravity isn't signed in on this Mac"}
+		return nil, agents.Error{Text: "Antigravity isn't signed in on this Mac"}
 	}
-	if theirs, err := os.Stat(to); err == nil && !theirs.ModTime().Before(ours.ModTime()) {
-		return nil
+	login := bytes.TrimSpace(out)
+	if coded, ok := bytes.CutPrefix(login, []byte("go-keyring-base64:")); ok {
+		if login, err = base64.StdEncoding.DecodeString(string(coded)); err != nil {
+			return nil, errors.New("Antigravity's login in the Keychain isn't in a form I know") // the error could quote it
+		}
 	}
-	login, err := os.ReadFile(from)
+	if !json.Valid(login) {
+		return nil, errors.New("Antigravity's login in the Keychain isn't in a form I know")
+	}
+	return login, nil
+}
+
+// giveAgyLogin puts this Mac's Antigravity login in home, where it looks for it
+// under another name. It renews that copy itself, so it is only replaced after a
+// new sign-in.
+func (w *Worker) giveAgyLogin(ctx context.Context, home string) error {
+	w.passes.Lock()
+	defer w.passes.Unlock()
+	login, err := w.agyLogin(ctx)
 	if err != nil {
 		return err
+	}
+	to := filepath.Join(home, agents.AgyFolder, "antigravity-oauth-token")
+	from := filepath.Join(home, "copied-from")
+	last, _ := os.ReadFile(from)
+	account, err := agyAccount(login)
+	if err != nil {
+		return err
+	}
+	if util.Exists(to) && string(last) == account {
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
-	return util.WriteFile(to, login)
+	if err := util.WriteFile(to, login); err != nil {
+		return err
+	}
+	return util.WriteFile(from, []byte(account))
+}
+
+// agyAccount tells sign-ins apart. The rest of a login changes as it is renewed.
+func agyAccount(login []byte) (string, error) {
+	var l struct {
+		Token struct {
+			Refresh string `json:"refresh_token"`
+		} `json:"token"`
+	}
+	if json.Unmarshal(login, &l) != nil || l.Token.Refresh == "" {
+		return "", errors.New("Antigravity's login isn't in a form I know")
+	}
+	return util.Hash(l.Token.Refresh), nil
 }

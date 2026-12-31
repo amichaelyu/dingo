@@ -1,6 +1,6 @@
 # Dingo
 
-Your coding agent, your setup. You text, your group chat texts. Auto push and deploy. Full computer tool access and proper sandboxing for group chats. No more weird dependency errors from cloud envs or missing tools. It's your setup, it's gonna work. It runs Claude Code, Codex or Antigravity on GitHub repos.
+Your coding agent, your setup. You text, your group chat texts. Full computer tool access and sandboxing for group chats. No more weird dependency errors from cloud envs or missing tools. It's your setup, it's gonna work. Model agnostic, harness agnostic, add whatever you want. Built in with Claude Code, Codex or Antigravity.
 
 It works on any messaging platform that has a [connector](docs/connectors.md).
 If you're curious about a free, high performance iMessage connector reach out: hello@yumichael.com
