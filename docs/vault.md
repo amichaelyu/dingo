@@ -1,6 +1,8 @@
 # Signing in and filling in forms: design draft
 
-Status: investigation, December 2026. Nothing here is built.
+Status: December 2026. The broker in [vault/](../vault/README.md) is built and was tried on made-up
+pages with made-up details. It hasn't run as its own user, with a real vault or on real sites.
+Where this page and the code differ, "What was built" below says why.
 
 Goal: Dingo can use websites as its owner, with logins from Bitwarden, and no cloud
 model ever gets a password. The same goes for personal details in forms, such as an
@@ -20,6 +22,21 @@ owner's text -> Dingo -> Claude --- open, click, sign_in, fill ---> broker -> br
 owner's phone <--- "Sign in to example.com?", on its own channel ----+  +-> bw (vault)
                                                                      +----> Ollama (which field?)
 ```
+
+## What was built
+
+- Approvals and sign-in codes go through a Telegram bot. Nothing is remembered: every
+  sign-in, fill and send is approved, ordinary details too.
+- The second Claude checks each address first. "Bad" stops it, anything else is shown
+  with the approval.
+- The site list is the vault itself: a login only goes to exactly an address saved with it.
+- Claude helps when the broker is stuck: it gets the empty fields and says which is which. Code
+  checks that, and the approval shows each detail next to the field's own label.
+- `read` hides anything that looks like an SSN or card number, whatever the number is, so
+  what is hidden gives nothing away. Ordinary details are hidden only on the site they went to.
+- From a tab with a secret in it Claude only learns whether the form was sent, whether
+  something wasn't accepted, and which kinds of details a next form asks for.
+- Fields in another site's frame, as many card forms have, are left to the owner.
 
 ## What we found
 

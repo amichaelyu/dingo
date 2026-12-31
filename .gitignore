@@ -5,3 +5,5 @@ config.yaml
 allowed.yaml
 names.yaml
 *.swp
+node_modules/
+*.bun-build

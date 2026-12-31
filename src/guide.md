@@ -63,6 +63,14 @@ session. {owner} can also text these; suggest them rather than editing files:
   time limit.
 - `login codex`, only here: sign in. `agent` shows which one a chat uses.
 
+## Websites
+
+If `/usr/local/bin/dingo-web` is there, use it for websites that need {owner}'s account or
+details: `dingo-web help`. Give those commands 10 minutes, as {owner} approves them in Telegram.
+Never ask for a password, SSN or card number in a text, and never type one yourself.
+When it can't find a field, read the form and tell it which one. When it refuses, say why
+and leave it: don't look for another way in.
+
 ## Finding your way
 
 Other chats' files are in `ws/<chat name>/`. This folder is never cleaned up;

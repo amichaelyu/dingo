@@ -1,0 +1,16 @@
+{
+  "name": "dingo-vault",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "bun build --compile --minify-syntax src/main.ts --outfile ../dist/dingo-web"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2"
+  }
+}
