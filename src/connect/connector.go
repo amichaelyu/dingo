@@ -1,4 +1,5 @@
-package dingo
+// Package connect talks to the program that ties Dingo to a messaging platform.
+package connect
 
 import (
 	"bufio"
@@ -21,10 +22,10 @@ import (
 
 const protocol = 1
 
-// message is something a person sent.
-type message struct {
+// Message is something a person sent.
+type Message struct {
 	ID      string `json:"id"`
-	Chat    room   `json:"chat"`
+	Chat    Room   `json:"chat"`
 	Sender  string `json:"sender"`
 	Text    string `json:"text"`
 	Mention string `json:"mention,omitempty"` // how the text names Dingo, if it tags Dingo
@@ -36,11 +37,11 @@ type message struct {
 
 	Self json.RawMessage `json:"self,omitempty"` // what it needs to react to the message
 
-	Files []file `json:"files,omitempty"`
+	Files []File `json:"files,omitempty"`
 }
 
-// room is where a message was sent.
-type room struct {
+// Room is where a message was sent.
+type Room struct {
 	ID      string          `json:"id"`
 	Title   string          `json:"title,omitempty"`
 	Group   bool            `json:"group,omitempty"`
@@ -48,39 +49,39 @@ type room struct {
 	Address json.RawMessage `json:"address,omitempty"` // what the connector needs to send there
 }
 
-type file struct {
+type File struct {
 	Name string          `json:"name"`
 	Ref  json.RawMessage `json:"ref"` // what the connector needs to fetch it
 }
 
-// outgoing is a text to send.
-type outgoing struct {
-	To    room
+// Outgoing is a text to send.
+type Outgoing struct {
+	To    Room
 	Text  string
 	HTML  string          // the same text with its formatting
 	Reply json.RawMessage // set to answer in a thread
 	Again bool            // this follows an errUnreachable
 }
 
-// platform is what Dingo asks of a connector.
-type platform interface {
+// Platform is what Dingo asks of a connector.
+type Platform interface {
 	Threads() bool
 	// Send returns errUnreachable if trying again right away is no use. The id
 	// is that of the sent message, if known.
-	Send(outgoing) (id string, err error)
-	Typing(to room) error
+	Send(Outgoing) (id string, err error)
+	Typing(to Room) error
 	Reactions() bool
 	// React puts an emoji on a message, instead of any Dingo put there before.
-	React(to room, self json.RawMessage, emoji string) error
+	React(to Room, self json.RawMessage, emoji string) error
 	Fetch(ref json.RawMessage, path string) error
 }
 
-var errUnreachable = errors.New("nobody there can be reached now")
+var ErrUnreachable = errors.New("nobody there can be reached now")
 
 type request struct {
 	Type    string          `json:"type"`
 	Call    int             `json:"call"`
-	Chat    *room           `json:"chat,omitempty"`
+	Chat    *Room           `json:"chat,omitempty"`
 	Text    string          `json:"text,omitempty"`
 	HTML    string          `json:"html,omitempty"`
 	Reply   json.RawMessage `json:"reply,omitempty"`
@@ -98,8 +99,8 @@ type event struct {
 	Protocol int      `json:"protocol"`
 	Name     string   `json:"name"`
 	Features []string `json:"features"`
-	Message  *message `json:"message"`
-	Chat     *room    `json:"chat"`
+	Message  *Message `json:"message"`
+	Chat     *Room    `json:"chat"`
 
 	Call  int    `json:"call"`
 	Error string `json:"error"`
@@ -115,13 +116,13 @@ type connector struct {
 	mu       sync.Mutex // guards the rest, and writing
 	calls    int
 	waiting  map[int]chan event
-	stopped  chan struct{} // closed when it has exited
-	err      error         // why, once stopped
+	Stopped  chan struct{} // closed when it has exited
+	Err      error         // why, once stopped
 }
 
-// startConnector runs a connector and waits until it is connected. It calls
+// Start runs a connector and waits until it is connected. It calls
 // got for each message and each renamed chat.
-func startConnector(command []string, root, data string, got func(*message, *room)) (*connector, error) {
+func Start(command []string, root, data string, got func(*Message, *Room)) (*connector, error) {
 	if len(command) == 0 {
 		return nil, errors.New("config.yaml: connector needs the program that connects Dingo to a messaging platform")
 	}
@@ -143,7 +144,7 @@ func startConnector(command []string, root, data string, got func(*message, *roo
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("starting the connector: %w", err)
 	}
-	c := &connector{in: in, waiting: map[int]chan event{}, stopped: make(chan struct{})}
+	c := &connector{in: in, waiting: map[int]chan event{}, Stopped: make(chan struct{})}
 	ready := make(chan event, 1)
 	go func() {
 		lines := bufio.NewReader(out)
@@ -156,10 +157,10 @@ func startConnector(command []string, root, data string, got func(*message, *roo
 				break
 			}
 		}
-		if c.err = cmd.Wait(); c.err == nil {
-			c.err = errors.New("it ended")
+		if c.Err = cmd.Wait(); c.Err == nil {
+			c.Err = errors.New("it ended")
 		}
-		close(c.stopped)
+		close(c.Stopped)
 	}()
 	select {
 	case e := <-ready:
@@ -170,15 +171,15 @@ func startConnector(command []string, root, data string, got func(*message, *roo
 		c.features = e.Features
 		log.Printf("connected through %s", e.Name)
 		return c, nil
-	case <-c.stopped:
-		return nil, fmt.Errorf("the connector stopped: %w", c.err)
+	case <-c.Stopped:
+		return nil, fmt.Errorf("the connector stopped: %w", c.Err)
 	case <-time.After(2 * time.Minute):
 		in.Close()
 		return nil, errors.New("the connector didn't get ready")
 	}
 }
 
-func (c *connector) receive(line []byte, ready chan event, got func(*message, *room)) {
+func (c *connector) receive(line []byte, ready chan event, got func(*Message, *Room)) {
 	var e event
 	if err := json.Unmarshal(line, &e); err != nil {
 		log.Printf("unreadable line from the connector: %v", err)
@@ -223,12 +224,12 @@ func (c *connector) call(r request, limit time.Duration) (event, error) {
 		case e := <-wait:
 			switch {
 			case e.Code == "unreachable":
-				return e, fmt.Errorf("%w: %s", errUnreachable, e.Error)
+				return e, fmt.Errorf("%w: %s", ErrUnreachable, e.Error)
 			case e.Error != "":
 				return e, errors.New(e.Error)
 			}
 			return e, nil
-		case <-c.stopped:
+		case <-c.Stopped:
 			err = errors.New("the connector has stopped")
 		case <-time.After(limit):
 			err = fmt.Errorf("the connector didn't answer within %s", limit)
@@ -240,30 +241,30 @@ func (c *connector) call(r request, limit time.Duration) (event, error) {
 	return event{}, err
 }
 
-func (c *connector) can(feature string) bool { return slices.Contains(c.features, feature) }
+func (c *connector) Can(feature string) bool { return slices.Contains(c.features, feature) }
 
-func (c *connector) Threads() bool { return c.can("threads") }
+func (c *connector) Threads() bool { return c.Can("threads") }
 
-func (c *connector) Send(o outgoing) (string, error) {
+func (c *connector) Send(o Outgoing) (string, error) {
 	r := request{Type: "send", Chat: &o.To, Text: o.Text, Reply: o.Reply, Again: o.Again}
-	if c.can("formatting") {
+	if c.Can("formatting") {
 		r.HTML = o.HTML
 	}
 	e, err := c.call(r, 3*time.Minute)
 	return e.ID, err
 }
 
-func (c *connector) Typing(to room) error {
-	if !c.can("typing") {
+func (c *connector) Typing(to Room) error {
+	if !c.Can("typing") {
 		return nil
 	}
 	_, err := c.call(request{Type: "typing", Chat: &to}, time.Minute)
 	return err
 }
 
-func (c *connector) Reactions() bool { return c.can("reactions") }
+func (c *connector) Reactions() bool { return c.Can("reactions") }
 
-func (c *connector) React(to room, self json.RawMessage, emoji string) error {
+func (c *connector) React(to Room, self json.RawMessage, emoji string) error {
 	_, err := c.call(request{Type: "react", Chat: &to, Self: self, Emoji: emoji}, time.Minute)
 	return err
 }

@@ -9,16 +9,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/connect"
+	"github.com/amichaelyu/dingo/src/texts"
+	"github.com/amichaelyu/dingo/src/util"
+	"github.com/amichaelyu/dingo/src/work"
 )
 
 // talker makes the fake agent keep separate conversations, S1, S2 and so on.
 func talker(t *testing.T) *rig {
 	t.Helper()
 	r := newBareRig(t, t.TempDir(), nil)
-	r.people.allow(robin, "Robin")
-	r.people.allow(sam, "Sam")
+	r.people.Allow(robin, "Robin")
+	r.people.Allow(sam, "Sam")
 	n := 0
-	r.work.ask = func(_ context.Context, dir, prompt, resume string, o options) (string, string, error) {
+	r.work.Ask = func(_ context.Context, dir, prompt, resume string, o agents.Options) (string, string, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if resume == "" {
@@ -35,7 +41,7 @@ func talker(t *testing.T) *rig {
 }
 
 // in delivers a message and returns the conversation it went to, or "".
-func (r *rig) in(m message) string {
+func (r *rig) in(m connect.Message) string {
 	n := len(r.calls)
 	r.deliver(m)
 	if len(r.calls) == n {
@@ -45,12 +51,12 @@ func (r *rig) in(m message) string {
 }
 
 // under makes a message a reply to a text with this id.
-func under(id string, m message) message {
+func under(id string, m connect.Message) connect.Message {
 	m.Thread, m.InThread, m.Reply = id, true, json.RawMessage(`"`+id+`"`)
 	return m
 }
 
-func (r *rig) want(what string, m message, talk string) {
+func (r *rig) want(what string, m connect.Message, talk string) {
 	r.t.Helper()
 	if got := r.in(m); got != talk {
 		r.t.Fatalf("%s: went to %q, want %q", what, got, talk)
@@ -66,7 +72,7 @@ func TestADirectChatIsOneConversation(t *testing.T) {
 	}
 	r.want("follow-up", r.msg(owner, "yes"), "S1")
 	r.want("another agent", r.msg(owner, "codex look at this"), "S2")
-	if a := r.calls[2].agent.cmd; a != "codex" {
+	if a := r.calls[2].Agent.Cmd; a != "codex" {
 		t.Fatalf("ran %s", a)
 	}
 	r.want("after naming one", r.msg(owner, "and this"), "S2")
@@ -81,7 +87,7 @@ func TestADirectChatIsOneConversation(t *testing.T) {
 
 func TestGroupSessions(t *testing.T) {
 	r := talker(t)
-	g := func(from, text string) message { return r.groupMsg("G", "Web", from, text) }
+	g := func(from, text string) connect.Message { return r.groupMsg("G", "Web", from, text) }
 	first := g(robin, "@dingo header")
 	r.want("first", first, "S1")
 	thread := string(first.Reply)
@@ -109,7 +115,7 @@ func TestGroupSessions(t *testing.T) {
 
 func TestAnsweringAQuestionNeedsNoTag(t *testing.T) {
 	r := talker(t)
-	g := func(from, text string) message { return r.groupMsg("G", "Web", from, text) }
+	g := func(from, text string) connect.Message { return r.groupMsg("G", "Web", from, text) }
 	ask := func() {
 		r.edit = func(string) string { return "Which colour? 🐾" }
 		r.deliver(g(robin, "@dingo change it"))
@@ -129,7 +135,7 @@ func TestAnsweringAQuestionNeedsNoTag(t *testing.T) {
 	ask()
 	r.want("in another chat", r.groupMsg("H", "Other", robin, "teal"), "")
 	for text, want := range map[string]bool{"Which one?": true, "Red or blue? 🐾": true, "**Sure?**": true, "Why? Because.": false, "ok": false, "": false} {
-		if asks(text) != want {
+		if texts.Asks(text) != want {
 			t.Errorf("asks(%q) isn't %t", text, want)
 		}
 	}
@@ -137,11 +143,11 @@ func TestAnsweringAQuestionNeedsNoTag(t *testing.T) {
 
 func TestOnlyTheOwnerChangesAgents(t *testing.T) {
 	r := talker(t)
-	ran := func(m message) string {
+	ran := func(m connect.Message) string {
 		r.in(m)
-		return r.calls[len(r.calls)-1].agent.cmd
+		return r.calls[len(r.calls)-1].Agent.Cmd
 	}
-	g := func(from, text string) message { return r.groupMsg("G", "Web", from, text) }
+	g := func(from, text string) connect.Message { return r.groupMsg("G", "Web", from, text) }
 	if a := ran(g(robin, "@dingo hi")); a != "claude" {
 		t.Fatalf("the default is %s", a)
 	}
@@ -168,7 +174,7 @@ func TestOnlyTheOwnerChangesAgents(t *testing.T) {
 }
 
 // marksOn lists the reactions a message got.
-func (r *rig) marksOn(m message) (marks []string) {
+func (r *rig) marksOn(m connect.Message) (marks []string) {
 	r.out.mu.Lock()
 	defer r.out.mu.Unlock()
 	for _, x := range r.out.marks {
@@ -181,7 +187,7 @@ func (r *rig) marksOn(m message) (marks []string) {
 
 func TestReactions(t *testing.T) {
 	r := talker(t)
-	check := func(what string, m message, want ...string) {
+	check := func(what string, m connect.Message, want ...string) {
 		t.Helper()
 		if got := r.marksOn(m); !slices.Equal(got, want) {
 			t.Fatalf("%s: reactions %v, want %v", what, got, want)
@@ -205,7 +211,7 @@ func TestReactions(t *testing.T) {
 	r.wg.Wait()
 	check("a reply that took three tries", late, markSeen, markDone)
 
-	r.work.ask = func(context.Context, string, string, string, options) (string, string, error) {
+	r.work.Ask = func(context.Context, string, string, string, agents.Options) (string, string, error) {
 		return "", "", errors.New("broken")
 	}
 	m := r.msg(owner, "do it")
@@ -218,8 +224,8 @@ func TestReactions(t *testing.T) {
 
 func TestAWaitingMessageIsMarkedAtOnce(t *testing.T) {
 	r := talker(t)
-	normal, stuck := r.work.ask, make(chan bool)
-	r.work.ask = func(ctx context.Context, dir, prompt, resume string, o options) (string, string, error) {
+	normal, stuck := r.work.Ask, make(chan bool)
+	r.work.Ask = func(ctx context.Context, dir, prompt, resume string, o agents.Options) (string, string, error) {
 		<-stuck
 		return normal(ctx, dir, prompt, resume, o)
 	}
@@ -264,7 +270,7 @@ func TestStuckContactsHoldNothingUp(t *testing.T) {
 	r := newBareRig(t, t.TempDir(), nil)
 	r.wg.Wait() // for the owner's own contact
 	stuck, tries := make(chan bool), 0
-	r.people.contact = func(string, string) (bool, error) {
+	r.people.Contact = func(string, string) (bool, error) {
 		tries++
 		<-stuck
 		return false, errors.New("killed")
@@ -306,6 +312,6 @@ func TestPartsOfAnAnswer(t *testing.T) {
 func TestOldChatsAreUpgraded(t *testing.T) {
 	r := talker(t)
 	key := r.msg(owner, "").Chat.ID
-	r.st.Chats[key] = &chat{ID: chatID(key), Title: "Michael", Dir: "Michael", Claude: "old-one"}
+	r.st.Chats[key] = &work.Chat{ID: util.Hash(key), Title: "Michael", Dir: "Michael", Claude: "old-one"}
 	r.want("the first message", r.msg(owner, "hi"), "old-one")
 }

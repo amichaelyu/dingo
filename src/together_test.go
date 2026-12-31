@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/connect"
 )
 
 // gated is a talker whose agent waits until it is let through, with quick
@@ -15,8 +18,8 @@ func gated(t *testing.T) (r *rig, started, open chan bool) {
 	r = talker(t)
 	r.together = sameGo
 	started, open = make(chan bool, 9), make(chan bool, 9)
-	normal := r.work.ask
-	r.work.ask = func(ctx context.Context, dir, prompt, resume string, o options) (string, string, error) {
+	normal := r.work.Ask
+	r.work.Ask = func(ctx context.Context, dir, prompt, resume string, o agents.Options) (string, string, error) {
 		started <- true
 		<-open
 		if strings.Contains(prompt, "break") {
@@ -27,7 +30,7 @@ func gated(t *testing.T) (r *rig, started, open chan bool) {
 	return r, started, open
 }
 
-func later(m message, by time.Duration) message {
+func later(m connect.Message, by time.Duration) connect.Message {
 	m.Sent += by.Milliseconds()
 	return m
 }
@@ -37,8 +40,8 @@ func TestTextsInARowAreOneRequest(t *testing.T) {
 	r.settles = 100 * time.Millisecond
 	open <- true
 	a, b, c := r.msg(owner, "what's the password"), r.msg(owner, "for the preview"), r.msg(owner, "of the site")
-	c.Files = []file{{Name: "x.png"}}
-	for _, m := range []message{a, b, c} {
+	c.Files = []connect.File{{Name: "x.png"}}
+	for _, m := range []connect.Message{a, b, c} {
 		r.handleMsg(m)
 	}
 	r.wg.Wait()
@@ -48,7 +51,7 @@ func TestTextsInARowAreOneRequest(t *testing.T) {
 	for _, s := range []string{"Message 1 from Michael:\n\nwhat's the password", "Message 2 from Michael:\n\nfor the preview", "Message 3", "1.png"} {
 		has(t, r.calls[0].prompt, s)
 	}
-	for _, m := range []message{a, b, c} {
+	for _, m := range []connect.Message{a, b, c} {
 		if got := r.marksOn(m); !slices.Equal(got, []string{markSeen, markDone}) {
 			t.Fatalf("%q got %v", m.Text, got)
 		}
@@ -74,9 +77,9 @@ func TestAnAdditionWhileWorkingHoldsTheAnswer(t *testing.T) {
 }
 
 func TestWhatStaysSeparate(t *testing.T) {
-	for what, second := range map[string]func(*rig) message{
-		"a later text":  func(r *rig) message { return later(r.msg(owner, "and this"), sameGo) },
-		"another agent": func(r *rig) message { return r.msg(owner, "codex and this") },
+	for what, second := range map[string]func(*rig) connect.Message{
+		"a later text":  func(r *rig) connect.Message { return later(r.msg(owner, "and this"), sameGo) },
+		"another agent": func(r *rig) connect.Message { return r.msg(owner, "codex and this") },
 	} {
 		r, started, open := gated(t)
 		r.handleMsg(r.msg(owner, "do this"))

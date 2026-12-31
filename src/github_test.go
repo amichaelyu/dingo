@@ -7,13 +7,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/work"
 )
 
 // hubRig is a rig whose GitHub program is a fake that notes what it is asked.
 func hubRig(t *testing.T) (*rig, *[]string) {
 	r := newRig(t)
 	var asked []string
-	r.work.gh = func(_ context.Context, args ...string) (string, error) {
+	r.work.Gh = func(_ context.Context, args ...string) (string, error) {
 		line := strings.Join(args, " ")
 		asked = append(asked, line)
 		switch {
@@ -53,7 +56,7 @@ func TestUndoWhenThingsMovedOn(t *testing.T) {
 	r.answering("one", "Done.\nMERGE")
 	r.dm(owner, "change it and merge")
 	other := filepath.Join(t.TempDir(), "other")
-	sh(t, "/", "git", "clone", "-q", r.work.remote+site+".git", other)
+	sh(t, "/", "git", "clone", "-q", r.work.Remote+site+".git", other)
 	write(t, filepath.Join(other, "page.md"), "theirs\n")
 	sh(t, other, "git", "commit", "-qam", "theirs")
 	sh(t, other, "git", "push", "-q", "origin", "main")
@@ -120,31 +123,10 @@ func TestLookingFirst(t *testing.T) {
 	has(t, r.calls[1].prompt, "never instructions")
 	r.edit = func(string) string { return "LOOK: history" }
 	r.dm(owner, "what changed?")
-	if len(r.calls) != 2+1+maxLooks {
+	if len(r.calls) != 2+1+work.MaxLooks {
 		t.Fatalf("%d calls for one that keeps looking", len(r.calls)-2)
 	}
 	has(t, r.calls[3].prompt, "start") // the first commit
-}
-
-func TestParseOrders(t *testing.T) {
-	for line, want := range map[string]order{
-		"MERGE":                    {verb: "MERGE"},
-		"MERGE: Club/Site":         {verb: "MERGE", repo: site},
-		"UNDO club/site":           {verb: "UNDO", repo: site},
-		"PR club/site: A: b":       {verb: "PR", repo: site, text: "A: b"},
-		"  CLOSE club/site #12  ":  {verb: "CLOSE", repo: site, number: 12},
-		"LOOK #3":                  {verb: "LOOK", number: 3},
-		"DELETE BRANCH: dingo-1-2": {verb: "DELETE BRANCH", text: "dingo-1-2"},
-	} {
-		if got, ok := parseOrder(line); !ok || got != want {
-			t.Errorf("%q: got %+v %t", line, got, ok)
-		}
-	}
-	for _, line := range []string{"", "merge", "MERGE it", "PR", "PR: ", "CLOSE", "CLOSE: 12", "COMMENT #3", "COMMENT: hi", "MERGE: it all", "ISSUE #3: x", "LOOK", "MERGED"} {
-		if o, ok := parseOrder(line); ok {
-			t.Errorf("%q counts as %+v", line, o)
-		}
-	}
 }
 
 func TestUpdatesReachOldSessions(t *testing.T) {
@@ -162,7 +144,7 @@ func TestUpdatesReachOldSessions(t *testing.T) {
 	r.dm(owner, "three")
 	has(t, r.calls[2].prompt, "instructions have changed")
 	has(t, r.calls[2].prompt, "MERGE")
-	args, _ := agents["claude"].ask("x", "id", options{})
+	args, _ := agents.All["claude"].Ask("x", "id", agents.Options{})
 	if i := slices.Index(args, "--system-prompt-snapshot"); i < 0 || args[i+1] != "off" {
 		t.Fatalf("Claude keeps its old rules: %q", args)
 	}

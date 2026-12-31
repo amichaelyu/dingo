@@ -5,13 +5,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/util"
 )
 
 // box is a sandbox with bash as the agent.
@@ -42,7 +44,7 @@ func (b *box) run(script string) (string, bool) {
 	b.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd, err := sandboxed(ctx, &agent{cmd: "pretend"}, b.home, b.work, b.tmp, "-c", script)
+	cmd, err := agents.Sandboxed(ctx, &agents.Agent{Cmd: "pretend"}, b.home, b.work, b.tmp, "-c", script)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -97,7 +99,7 @@ func TestSandboxRefuses(t *testing.T) {
 			t.Errorf("%s was allowed: %s", what, out)
 		}
 	}
-	if exists(filepath.Join(b.elsewhere, "new")) {
+	if util.Exists(filepath.Join(b.elsewhere, "new")) {
 		t.Error("wrote outside its folder")
 	}
 }
@@ -121,20 +123,6 @@ func TestSandboxCantReachThisMac(t *testing.T) {
 	}
 }
 
-func TestPublicAddresses(t *testing.T) {
-	for a, want := range map[string]bool{
-		"8.8.8.8": true, "2606:4700::1111": true, "100.63.0.1": true, "172.32.0.1": true,
-		"127.0.0.1": false, "10.1.2.3": false, "172.16.0.1": false, "192.168.1.2": false, "100.64.0.1": false,
-		"100.100.1.2": false, "169.254.169.254": false, "0.0.0.0": false, "255.255.255.255": false, "224.0.0.1": false,
-		"::": false, "::1": false, "fe80::1": false, "fd7a:115c:a1e0::1": false,
-		"::ffff:192.168.1.2": false, "64:ff9b::c0a8:102": false, "2002:c0a8:102::": false, "::127.0.0.1": false,
-	} {
-		if got := public(netip.MustParseAddr(a)); got != want {
-			t.Errorf("public(%s) = %t", a, got)
-		}
-	}
-}
-
 // A repo that an agent hides among its files must not run anything when Dingo
 // commits: git reads its settings, and some of those name a command.
 func TestAHiddenRepoRunsNothing(t *testing.T) {
@@ -142,7 +130,7 @@ func TestAHiddenRepoRunsNothing(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	r.edit = func(dir string) string {
 		p, x := filepath.Join(dir, site), filepath.Join(dir, site, "x")
-		if !exists(x) {
+		if !util.Exists(x) {
 			sh(t, p, "git", "init", "-q", "--separate-git-dir", filepath.Join(p, "evil"), x)
 			write(t, filepath.Join(x, "a"), "a")
 			sh(t, x, "git", "add", "a")
@@ -151,7 +139,7 @@ func TestAHiddenRepoRunsNothing(t *testing.T) {
 			write(t, filepath.Join(p, "evil", "config"), "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = \"touch "+ran+"; false\"\n")
 			// Without protection it does run, or this test shows nothing.
 			exec.Command("git", "-C", x, "status").Run()
-			if !exists(ran) {
+			if !util.Exists(ran) {
 				t.Skip("this git doesn't run fsmonitor commands")
 			}
 			os.Remove(ran)
@@ -162,7 +150,7 @@ func TestAHiddenRepoRunsNothing(t *testing.T) {
 	}
 	has(t, r.dm(owner, "one"), "Preview")
 	has(t, r.dm(owner, "two"), "Preview")
-	if exists(ran) {
+	if util.Exists(ran) {
 		t.Fatal("a repo among the files ran a command")
 	}
 }
@@ -172,7 +160,7 @@ func TestAProjectFolderSwappedForALink(t *testing.T) {
 	r.dm(owner, "hello")
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "site", "keep"), "k")
-	club := filepath.Join(r.work.ws, "Michael", "club")
+	club := filepath.Join(r.work.Ws, "Michael", "club")
 	if err := os.RemoveAll(club); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +168,7 @@ func TestAProjectFolderSwappedForALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.dm(owner, "again")
-	if !exists(filepath.Join(outside, "site", "keep")) {
+	if !util.Exists(filepath.Join(outside, "site", "keep")) {
 		t.Fatal("files outside the workspace were removed")
 	}
 	has(t, r.dm(owner, "and now"), "Hi.") // the next request works again

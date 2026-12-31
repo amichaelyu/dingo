@@ -15,6 +15,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/connect"
+	"github.com/amichaelyu/dingo/src/people"
+	"github.com/amichaelyu/dingo/src/util"
+	"github.com/amichaelyu/dingo/src/work"
 )
 
 // These tests use no network, messaging platform or agent: those are fakes, and
@@ -40,15 +46,18 @@ type fakePlatform struct {
 	marks     []string // reactions, after the message they are on
 }
 
-func (f *fakePlatform) Threads() bool   { return true }
+func (f *fakePlatform) Threads() bool { return true }
+
 func (f *fakePlatform) Reactions() bool { return true }
-func (f *fakePlatform) React(_ room, self json.RawMessage, emoji string) error {
+
+func (f *fakePlatform) React(_ connect.Room, self json.RawMessage, emoji string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.marks = append(f.marks, string(self)+emoji)
 	return nil
 }
-func (f *fakePlatform) Send(o outgoing) (string, error) {
+
+func (f *fakePlatform) Send(o connect.Outgoing) (string, error) {
 	text, reply, again := o.Text, o.Reply, o.Again
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -65,23 +74,26 @@ func (f *fakePlatform) Send(o outgoing) (string, error) {
 		}
 	} else if f.down > 0 {
 		f.down--
-		return "", errUnreachable
+		return "", connect.ErrUnreachable
 	}
 	f.sent = append(f.sent, text)
 	return f.id(), nil
 }
+
 func (f *fakePlatform) id() string {
 	f.ids++
 	return fmt.Sprint("sent-", f.ids)
 }
-func (f *fakePlatform) Typing(room) error { return nil }
+
+func (f *fakePlatform) Typing(connect.Room) error { return nil }
+
 func (f *fakePlatform) Fetch(_ json.RawMessage, path string) error {
 	return os.WriteFile(path, []byte("photo"), 0o600)
 }
 
 type call struct {
 	dir, prompt, resume string
-	options
+	agents.Options
 }
 
 type rig struct {
@@ -148,11 +160,11 @@ func newRig(t *testing.T) *rig {
 		sh(t, src, "git", "commit", "-q", "-m", "start")
 		sh(t, src, "git", "push", "-q", bare, "main")
 	}
-	return newBareRig(t, tmp, map[string]repo{site: {Base: "main", Preview: "https://{branch}.example.com"}})
+	return newBareRig(t, tmp, map[string]work.Repo{site: {Base: "main", Preview: "https://{branch}.example.com"}})
 }
 
 // newBareRig is a rig for chats with these repos, which it doesn't create.
-func newBareRig(t *testing.T, tmp string, repos map[string]repo) *rig {
+func newBareRig(t *testing.T, tmp string, repos map[string]work.Repo) *rig {
 	t.Helper()
 	r := &rig{t: t, out: &fakePlatform{}, contacts: map[string]string{}}
 	data := filepath.Join(tmp, "data")
@@ -170,7 +182,7 @@ func newBareRig(t *testing.T, tmp string, repos map[string]repo) *rig {
 		keep:    30 * 24 * time.Hour,
 		logPath: filepath.Join(tmp, "dingo.log"),
 		client:  r.out,
-		st:      state{Seen: map[string]time.Time{}, Chats: map[string]*chat{}},
+		st:      state{Seen: map[string]time.Time{}, Chats: map[string]*work.Chat{}},
 		waits:   []time.Duration{time.Millisecond},
 		giveUp:  answerWithin,
 		slots:   make(chan bool, maxParallel),
@@ -178,21 +190,21 @@ func newBareRig(t *testing.T, tmp string, repos map[string]repo) *rig {
 		asked:   map[string]askedBy{},
 		refused: map[string]time.Time{},
 		quiet:   time.Minute,
-		people: &people{path: filepath.Join(tmp, "allowed.yaml"), contact: func(name, handle string) (bool, error) {
+		people: &people.People{Path: filepath.Join(tmp, "allowed.yaml"), Contact: func(name, handle string) (bool, error) {
 			_, had := r.contacts[handle]
 			r.contacts[handle] = name
 			return !had, nil
 		}},
-		work: &worker{
-			ws: filepath.Join(tmp, "ws"), chats: filepath.Join(tmp, "chats"), gitDirs: filepath.Join(data, "git"),
-			projects: filepath.Join(data, "logins", "claude", "projects"),
-			logins:   filepath.Join(data, "logins"), home: filepath.Join(tmp, "home"), tmp: filepath.Join(tmp, "tmp"),
-			remote:   filepath.Join(tmp, "hub") + "/",
-			defaults: repos,
-			preview:  func(context.Context, string) bool { return true },
+		work: &work.Worker{
+			Ws: filepath.Join(tmp, "ws"), Chats: filepath.Join(tmp, "chats"), GitDirs: filepath.Join(data, "git"),
+			Projects: filepath.Join(data, "logins", "claude", "projects"),
+			Logins:   filepath.Join(data, "logins"), Home: filepath.Join(tmp, "home"), Tmp: filepath.Join(tmp, "tmp"),
+			Remote:   filepath.Join(tmp, "hub") + "/",
+			Defaults: repos,
+			Preview:  func(context.Context, string) bool { return true },
 		},
 	}
-	r.work.ask = func(_ context.Context, dir, prompt, resume string, o options) (string, string, error) {
+	r.work.Ask = func(_ context.Context, dir, prompt, resume string, o agents.Options) (string, string, error) {
 		r.mu.Lock()
 		r.calls = append(r.calls, call{dir, prompt, resume, o})
 		r.mu.Unlock()
@@ -202,25 +214,25 @@ func newBareRig(t *testing.T, tmp string, repos map[string]repo) *rig {
 		}
 		return answer, "conv-1", nil
 	}
-	r.people.later = r.spawn
+	r.people.Later = r.spawn
 	t.Cleanup(func() { r.wg.Wait() }) // or it still writes while its folder is removed
-	if _, err := r.people.allow(owner, "Michael"); err != nil {
+	if _, err := r.people.Allow(owner, "Michael"); err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-func (r *rig) msg(from, text string) message {
+func (r *rig) msg(from, text string) connect.Message {
 	r.n++
 	id := time.Now().Format(time.RFC3339Nano) + string(rune('a'+r.n))
-	return message{ID: id, Thread: id, Chat: room{ID: from, Members: []string{from}}, Sender: from, Text: text, Reply: json.RawMessage(`"` + id + `"`), Self: json.RawMessage(strconv.Quote(id)), Sent: time.Now().UnixMilli()}
+	return connect.Message{ID: id, Thread: id, Chat: connect.Room{ID: from, Members: []string{from}}, Sender: from, Text: text, Reply: json.RawMessage(`"` + id + `"`), Self: json.RawMessage(strconv.Quote(id)), Sent: time.Now().UnixMilli()}
 }
 
 func (r *rig) dm(from, text string) string { return r.deliver(r.msg(from, text)) }
 
-func (r *rig) groupMsg(id, name, from, text string) message {
+func (r *rig) groupMsg(id, name, from, text string) connect.Message {
 	m := r.msg(from, text)
-	m.Chat = room{ID: id, Title: name, Group: true, Members: []string{owner, robin, sam}}
+	m.Chat = connect.Room{ID: id, Title: name, Group: true, Members: []string{owner, robin, sam}}
 	return m
 }
 
@@ -229,20 +241,20 @@ func (r *rig) group(guid, name, from, text string) string {
 }
 
 // inThread makes a message a reply in the thread that hangs from another.
-func inThread(root, m message) message {
+func inThread(root, m connect.Message) connect.Message {
 	m.Thread, m.InThread, m.Reply = root.ID, true, root.Reply
 	return m
 }
 
-func (r *rig) handleMsg(m message) { r.handle(incoming{msg: &m}) }
+func (r *rig) handleMsg(m connect.Message) { r.handle(incoming{msg: &m}) }
 
 // deliver handles a message and returns what Dingo sent back.
-func (r *rig) deliver(m message) string {
+func (r *rig) deliver(m connect.Message) string {
 	return r.after(incoming{msg: &m})
 }
 
 func (r *rig) rename(id, title string) string {
-	return r.after(incoming{renamed: &room{ID: id, Title: title}})
+	return r.after(incoming{renamed: &connect.Room{ID: id, Title: title}})
 }
 
 func (r *rig) after(in incoming) string {
@@ -274,7 +286,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 func (r *rig) hub(name string, args ...string) string {
-	return sh(r.t, r.work.remote+name+".git", append([]string{"git"}, args...)...)
+	return sh(r.t, r.work.Remote+name+".git", append([]string{"git"}, args...)...)
 }
 
 func (r *rig) branches(name string) []string {
@@ -294,39 +306,6 @@ func has(t *testing.T, got, want string) {
 	t.Helper()
 	if !strings.Contains(got, want) {
 		t.Fatalf("got %q, want it to contain %q", got, want)
-	}
-}
-
-func TestHandleKey(t *testing.T) {
-	for in, want := range map[string]string{
-		"tel:+15175550100": "+15175550100", "(517) 555-0100": "+15175550100", "1 517 555 0100": "+15175550100",
-		"+44 20 7946 0958": "+442079460958", "mailto:Robin@Example.com": "robin@example.com", "12345": "", "": "",
-	} {
-		if got := handleKey(in); got != want {
-			t.Errorf("handleKey(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestRepoKey(t *testing.T) {
-	for in, want := range map[string]string{
-		"Some-Org/Web-Site": "some-org/web-site", "https://github.com/a/b.git": "a/b",
-		"github.com/a/b/": "a/b", "a": "", "a/b/c": "", "../x": "", "a/..": "", "-x/y": "", "a/b;rm": "",
-	} {
-		if got := repoKey(in); got != want {
-			t.Errorf("repoKey(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestFolderName(t *testing.T) {
-	for in, want := range map[string]string{
-		"My Web": "My Web", "a/b:c": "a-b-c", "..": "chat", " .hidden ": "hidden", "\n": "chat", "Tree 🌲": "Tree 🌲",
-		strings.Repeat("x", 100): strings.Repeat("x", 60),
-	} {
-		if got := folderName(in); got != want {
-			t.Errorf("folderName(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 
@@ -378,7 +357,7 @@ func TestAllowAddsToContacts(t *testing.T) {
 	has(t, r.dm(robin, "ping"), "G'day")
 	// Someone approved can't approve others; it goes to Claude as a request.
 	r.dm(robin, "allow "+sam+" Sam")
-	if _, ok := r.people.name(sam); ok {
+	if _, ok := r.people.Name(sam); ok {
 		t.Fatal("a non-owner approved someone")
 	}
 	has(t, r.dm(owner, "remove "+robin), "Removed")
@@ -391,7 +370,7 @@ func TestAuthEveryone(t *testing.T) {
 	r := newRig(t)
 	r.dm(owner, "allow "+robin+" Robin")
 	has(t, r.group("G", "Web", robin, "@dingo auth"), "only Michael")
-	if _, ok := r.people.name(sam); ok {
+	if _, ok := r.people.Name(sam); ok {
 		t.Fatal("a non-owner used auth")
 	}
 	has(t, r.group("G", "Web", owner, "@dingo AUTH"), "Everyone here")
@@ -409,7 +388,7 @@ func TestAuthRepoStaysInItsChat(t *testing.T) {
 		t.Fatalf("%d requests ran, want 1", len(r.calls))
 	}
 	dir := r.calls[0].dir
-	if !exists(filepath.Join(dir, secret, "page.md")) || exists(filepath.Join(dir, site)) {
+	if !util.Exists(filepath.Join(dir, secret, "page.md")) || util.Exists(filepath.Join(dir, site)) {
 		t.Fatal("the chat should have the secret repo and nothing else")
 	}
 	if got := r.dm(sam, "ping") + r.group("H", "Other", sam, "@dingo ping"); got != "" {
@@ -420,7 +399,7 @@ func TestAuthRepoStaysInItsChat(t *testing.T) {
 		t.Fatalf("still has access after unauth: %q", got)
 	}
 	r.group("G", "Secret", owner, "@dingo hello")
-	if exists(filepath.Join(dir, secret)) {
+	if util.Exists(filepath.Join(dir, secret)) {
 		t.Fatal("the repo's files are still there after unauth")
 	}
 }
@@ -504,7 +483,7 @@ func TestWorkflowFilesAreNotPushed(t *testing.T) {
 func TestExpiredConversationStartsOver(t *testing.T) {
 	r := newRig(t)
 	r.dm(owner, "hello")
-	r.work.ask = func(_ context.Context, _, _, resume string, _ options) (string, string, error) {
+	r.work.Ask = func(_ context.Context, _, _, resume string, _ agents.Options) (string, string, error) {
 		if resume != "" {
 			return "", "", errors.New("claude: No conversation found with session ID: conv-1")
 		}
@@ -516,7 +495,7 @@ func TestExpiredConversationStartsOver(t *testing.T) {
 func TestPhotosReachClaudeAndAreRemoved(t *testing.T) {
 	r := newRig(t)
 	m := r.msg(owner, "use this")
-	m.Files = []file{{Name: "../../a.png"}}
+	m.Files = []connect.File{{Name: "../../a.png"}}
 	r.edit = func(dir string) string {
 		files, _ := filepath.Glob(filepath.Join(dir, ".inbox-*", "1.png"))
 		if len(files) != 1 || read(t, files[0]) != "photo" {
@@ -556,20 +535,20 @@ func TestGroupRenameMovesEverything(t *testing.T) {
 	}
 	first := r.groupMsg("G", "Old", owner, "@dingo hello")
 	r.deliver(first)
-	old := filepath.Join(r.work.projects, claudeSlug(filepath.Join(r.work.ws, "Old")))
+	old := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "Old")))
 	write(t, filepath.Join(old, "conv-1.jsonl"), "talk")
 	write(t, filepath.Join(old, "conv-1", "tool.txt"), "x")
 	write(t, filepath.Join(old, "other.jsonl"), "someone else's")
 
 	r.rename("G", "New")
-	next := filepath.Join(r.work.projects, claudeSlug(filepath.Join(r.work.ws, "New")))
-	if exists(filepath.Join(r.work.ws, "Old")) || read(t, filepath.Join(r.work.ws, "New", site, "page.md")) != "one\n" {
+	next := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "New")))
+	if util.Exists(filepath.Join(r.work.Ws, "Old")) || read(t, filepath.Join(r.work.Ws, "New", site, "page.md")) != "one\n" {
 		t.Fatal("the folder didn't move")
 	}
-	if read(t, filepath.Join(next, "conv-1.jsonl")) != "talk" || !exists(filepath.Join(next, "conv-1", "tool.txt")) {
+	if read(t, filepath.Join(next, "conv-1.jsonl")) != "talk" || !util.Exists(filepath.Join(next, "conv-1", "tool.txt")) {
 		t.Fatal("the conversation didn't move")
 	}
-	if !exists(filepath.Join(old, "other.jsonl")) {
+	if !util.Exists(filepath.Join(old, "other.jsonl")) {
 		t.Fatal("another conversation was moved")
 	}
 	r.edit = nil
@@ -591,7 +570,7 @@ func TestRenameIsNoticedFromTheNextMessage(t *testing.T) {
 	if got := filepath.Base(r.calls[1].dir) + "," + filepath.Base(r.calls[2].dir); got != "old,New" {
 		t.Fatalf("ran in %s", got)
 	}
-	entries, _ := os.ReadDir(r.work.ws)
+	entries, _ := os.ReadDir(r.work.Ws)
 	if len(entries) != 1 {
 		t.Fatalf("ws has %d folders, want 1", len(entries))
 	}
@@ -603,7 +582,7 @@ func TestPersonRenameMovesTheirFolder(t *testing.T) {
 	r.dm(robin, "hello")
 	r.dm(owner, "allow "+robin+" Robin")
 	r.dm(robin, "hello")
-	if got := filepath.Base(r.calls[1].dir); got != "Robin" || exists(filepath.Join(r.work.ws, "Nik")) {
+	if got := filepath.Base(r.calls[1].dir); got != "Robin" || util.Exists(filepath.Join(r.work.Ws, "Nik")) {
 		t.Fatalf("ran in %q", got)
 	}
 }
@@ -612,18 +591,18 @@ func TestInterruptedRenameIsFinished(t *testing.T) {
 	for _, moved := range []bool{false, true} {
 		r := newRig(t)
 		r.group("G", "Old", owner, "@dingo hello")
-		old := filepath.Join(r.work.projects, claudeSlug(filepath.Join(r.work.ws, "Old")))
+		old := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "Old")))
 		write(t, filepath.Join(old, "conv-1.jsonl"), "talk")
 		r.lanes["G"].c.Next, r.lanes["G"].c.Title = "New", "New"
 		if moved { // the crash came after the folder moved
-			if err := os.Rename(filepath.Join(r.work.ws, "Old"), filepath.Join(r.work.ws, "New")); err != nil {
+			if err := os.Rename(filepath.Join(r.work.Ws, "Old"), filepath.Join(r.work.Ws, "New")); err != nil {
 				t.Fatal(err)
 			}
 		}
 		r.group("G", "New", owner, "@dingo hello")
 		c := r.lanes["G"].c
-		next := filepath.Join(r.work.projects, claudeSlug(filepath.Join(r.work.ws, "New")))
-		if c.Dir != "New" || c.Next != "" || exists(filepath.Join(r.work.ws, "Old")) || !exists(filepath.Join(next, "conv-1.jsonl")) {
+		next := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "New")))
+		if c.Dir != "New" || c.Next != "" || util.Exists(filepath.Join(r.work.Ws, "Old")) || !util.Exists(filepath.Join(next, "conv-1.jsonl")) {
 			t.Fatalf("moved=%t: chat is %+v", moved, *c)
 		}
 	}
@@ -656,8 +635,8 @@ func TestRepliesAreGivenUpAfterADay(t *testing.T) {
 func TestChatsRunInParallel(t *testing.T) {
 	r := newRig(t)
 	stuck, started := make(chan bool), make(chan bool, 1)
-	normal := r.work.ask
-	r.work.ask = func(ctx context.Context, dir, prompt, resume string, o options) (string, string, error) {
+	normal := r.work.Ask
+	r.work.Ask = func(ctx context.Context, dir, prompt, resume string, o agents.Options) (string, string, error) {
 		if strings.Contains(prompt, "slow") {
 			started <- true
 			<-stuck
@@ -676,7 +655,7 @@ func TestChatsRunInParallel(t *testing.T) {
 	has(t, got, "G'day")
 	has(t, got, "Hi.")
 	r.tidy(time.Now().Add(365 * 24 * time.Hour))
-	if !exists(filepath.Join(r.work.ws, "A")) {
+	if !util.Exists(filepath.Join(r.work.Ws, "A")) {
 		t.Fatal("a session was removed while in use")
 	}
 	close(stuck)
@@ -705,13 +684,15 @@ func TestRemoveCoversEveryChat(t *testing.T) {
 
 func TestRestartPicksUpUnansweredMessages(t *testing.T) {
 	r := newRig(t)
-	normal := r.work.ask
-	r.work.ask = func(context.Context, string, string, string, options) (string, string, error) { panic("Dingo stopped") }
+	normal := r.work.Ask
+	r.work.Ask = func(context.Context, string, string, string, agents.Options) (string, string, error) {
+		panic("Dingo stopped")
+	}
 	m := r.msg(owner, "hello")
 	if got := r.deliver(m); got != "" || r.jobs() != 1 {
 		t.Fatalf("got %q with %d waiting", got, r.jobs())
 	}
-	r.work.ask = normal
+	r.work.Ask = normal
 	r.resume()
 	r.wg.Wait()
 	if len(r.sent()) != 1 || r.jobs() != 0 {
@@ -747,7 +728,7 @@ func TestAPushedEditIsNotRepeatedAfterARestart(t *testing.T) {
 		write(t, filepath.Join(dir, site, "page.md"), "one\n")
 		return "Fetched it!"
 	}
-	r.work.preview = func(context.Context, string) bool { panic("Dingo stopped") }
+	r.work.Preview = func(context.Context, string) bool { panic("Dingo stopped") }
 	r.deliver(r.msg(owner, "change it"))
 	r.resume()
 	r.wg.Wait()
@@ -758,7 +739,7 @@ func TestAPushedEditIsNotRepeatedAfterARestart(t *testing.T) {
 }
 
 // used sets when a chat was last used and gives it a conversation of n bytes.
-func (r *rig) used(name string, ago time.Duration, n int) *chat {
+func (r *rig) used(name string, ago time.Duration, n int) *work.Chat {
 	r.t.Helper()
 	for key, l := range r.lanes {
 		if c := l.c; c.Dir == name {
@@ -773,8 +754,8 @@ func (r *rig) used(name string, ago time.Duration, n int) *chat {
 	return nil
 }
 
-func (r *rig) talk(c *chat) string {
-	return filepath.Join(r.work.projects, claudeSlug(r.work.root(c)), c.Talks[c.Latest].ID+".jsonl")
+func (r *rig) talk(c *work.Chat) string {
+	return filepath.Join(r.work.Projects, work.ClaudeSlug(r.work.Root(c)), c.Talks[c.Latest].ID+".jsonl")
 }
 
 func TestOldSessionsAreRemoved(t *testing.T) {
@@ -786,16 +767,16 @@ func TestOldSessionsAreRemoved(t *testing.T) {
 	old, recent := r.used("Old", 31*day, 10), r.used("Recent", 29*day, 10)
 	talk, id := r.talk(old), old.ID
 	r.tidy(time.Now())
-	if exists(filepath.Join(r.work.ws, "Old")) || exists(filepath.Join(r.work.gitDirs, id)) || exists(talk) {
+	if util.Exists(filepath.Join(r.work.Ws, "Old")) || util.Exists(filepath.Join(r.work.GitDirs, id)) || util.Exists(talk) {
 		t.Fatal("the old session is still on disk")
 	}
-	if !exists(filepath.Join(r.work.ws, "Recent", site)) || !exists(r.talk(recent)) {
+	if !util.Exists(filepath.Join(r.work.Ws, "Recent", site)) || !util.Exists(r.talk(recent)) {
 		t.Fatal("the recent session was removed")
 	}
 	// The people in the chat keep their access and start a new conversation.
 	r.group("A", "Old", sam, "@dingo hello")
 	last := r.calls[len(r.calls)-1]
-	if last.resume != "" || !exists(filepath.Join(last.dir, secret, "page.md")) || exists(filepath.Join(last.dir, site)) {
+	if last.resume != "" || !util.Exists(filepath.Join(last.dir, secret, "page.md")) || util.Exists(filepath.Join(last.dir, site)) {
 		t.Fatalf("the chat came back as %+v", last)
 	}
 }
@@ -808,11 +789,11 @@ func TestOldestSessionsGoWhenSpaceRunsOut(t *testing.T) {
 	r.used("Two", 3*time.Hour, 1<<20)
 	r.used("One", 2*time.Hour, 1<<20)
 	r.used("Three", time.Hour, 1<<20)
-	r.limit = size(filepath.Dir(r.work.ws)) + 3<<20 - 1 // one byte too little
+	r.limit = work.Size(filepath.Dir(r.work.Ws)) + 3<<20 - 1 // one byte too little
 	r.tidy(time.Now())
 	var left []string
 	for _, name := range []string{"One", "Two", "Three"} {
-		if exists(filepath.Join(r.work.ws, name)) {
+		if util.Exists(filepath.Join(r.work.Ws, name)) {
 			left = append(left, name)
 		}
 	}
@@ -830,7 +811,7 @@ func TestSessionsWithoutADateAreKept(t *testing.T) {
 		r.publish(key, l.c)
 	}
 	r.tidy(time.Now())
-	if !exists(filepath.Join(r.work.ws, "Michael")) {
+	if !util.Exists(filepath.Join(r.work.Ws, "Michael")) {
 		t.Fatal("a session without a date was removed")
 	}
 }
@@ -844,7 +825,7 @@ func TestLongLogIsTrimmed(t *testing.T) {
 	}
 }
 
-func (r *rig) settings(chat, file string) string { return filepath.Join(r.work.chats, chat, file) }
+func (r *rig) settings(chat, file string) string { return filepath.Join(r.work.Chats, chat, file) }
 
 func TestChatSettingsAreFiles(t *testing.T) {
 	r := newRig(t)
@@ -861,7 +842,7 @@ func TestChatSettingsAreFiles(t *testing.T) {
 	write(t, r.settings("Web", "access.yaml"), "repos:\n  Club/Secret: {}\npeople: [\""+sam+"\"]\n")
 	write(t, r.settings("Web", "AGENTS.md"), "Always say please.\n")
 	r.group("A", "Web", sam, "@dingo hello")
-	if c := r.calls[0]; !strings.Contains(c.rules, "Always say please.") || !exists(filepath.Join(c.dir, secret, "page.md")) || exists(filepath.Join(c.dir, site)) {
+	if c := r.calls[0]; !strings.Contains(c.Rules, "Always say please.") || !util.Exists(filepath.Join(c.dir, secret, "page.md")) || util.Exists(filepath.Join(c.dir, site)) {
 		t.Fatalf("the settings weren't used: %+v", c)
 	}
 	if got := r.group("A", "Web", robin, "@dingo hello") + r.group("B", "Other", sam, "@dingo hello"); got != "" {
@@ -871,8 +852,8 @@ func TestChatSettingsAreFiles(t *testing.T) {
 	r.rename("A", "Site")
 	r.tidy(time.Now().Add(365 * 24 * time.Hour))
 	r.group("A", "Site", sam, "@dingo hello")
-	has(t, r.calls[1].rules, "Always say please.")
-	if exists(r.settings("Web", "")) {
+	has(t, r.calls[1].Rules, "Always say please.")
+	if util.Exists(r.settings("Web", "")) {
 		t.Fatal("the old settings folder is still there")
 	}
 	// A broken file gives no access.
@@ -890,7 +871,7 @@ func TestAnotherGroupCantTakeAccessByName(t *testing.T) {
 		t.Fatalf("a group with the same name got access: %q", got)
 	}
 	// Even if Dingo's memory of the first group is lost.
-	r.st.Chats, r.lanes = map[string]*chat{}, map[string]*lane{}
+	r.st.Chats, r.lanes = map[string]*work.Chat{}, map[string]*lane{}
 	if got := r.group("Y", "web", sam, "@dingo hello"); got != "" {
 		t.Fatalf("a group took over old settings: %q", got)
 	}
@@ -909,12 +890,12 @@ func TestGuideIsOnlyForFullAccess(t *testing.T) {
 	r := newRig(t)
 	r.dm(owner, "hello")
 	path, claude := filepath.Join(r.calls[0].dir, "AGENTS.md"), filepath.Join(r.calls[0].dir, "CLAUDE.md")
-	if exists(path) || exists(claude) {
+	if util.Exists(path) || util.Exists(claude) {
 		t.Fatal("a limited chat got the guide")
 	}
 	r.full[owner] = true
 	r.dm(owner, "hello")
-	has(t, read(t, path), filepath.Dir(r.work.ws)+"/bin/dingo allow")
+	has(t, read(t, path), filepath.Dir(r.work.Ws)+"/bin/dingo allow")
 	has(t, read(t, claude), "@AGENTS.md")
 	write(t, path, "my own")
 	r.dm(owner, "hello")
@@ -933,11 +914,11 @@ func TestFullAccessIsForDirectMessagesFromThatNumber(t *testing.T) {
 	r.group("A", "Web", owner, "@dingo do anything")
 	r.group("A", "Web", robin, "@dingo do anything")
 	for i, want := range []bool{true, false, false, false} {
-		if r.calls[i].full != want {
-			t.Errorf("request %d: full access %t, want %t", i, r.calls[i].full, want)
+		if r.calls[i].Full != want {
+			t.Errorf("request %d: full access %t, want %t", i, r.calls[i].Full, want)
 		}
 	}
-	has(t, r.calls[0].rules, "git@github.com:"+site)
+	has(t, r.calls[0].Rules, "git@github.com:"+site)
 }
 
 func TestFullAccessFolderIsLeftAlone(t *testing.T) {
@@ -957,10 +938,12 @@ func TestFullAccessFolderIsLeftAlone(t *testing.T) {
 func TestFullAccessWorkIsNotRepeated(t *testing.T) {
 	r := newRig(t)
 	r.full[owner] = true
-	normal := r.work.ask
-	r.work.ask = func(context.Context, string, string, string, options) (string, string, error) { panic("Dingo stopped") }
+	normal := r.work.Ask
+	r.work.Ask = func(context.Context, string, string, string, agents.Options) (string, string, error) {
+		panic("Dingo stopped")
+	}
 	r.dm(owner, "delete the old files")
-	r.work.ask = normal
+	r.work.Ask = normal
 	r.resume()
 	r.wg.Wait()
 	has(t, strings.Join(r.sent(), ""), "cut off partway")

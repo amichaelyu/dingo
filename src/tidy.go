@@ -2,49 +2,19 @@ package dingo
 
 import (
 	"io"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/work"
 )
 
 const (
 	logLimit = 50 << 20 // trim the log past this
 	logKeep  = 5 << 20  // to about this much
 )
-
-// size adds up the disk space of a file or folder; missing ones count as 0.
-func size(path string) (total int64) {
-	filepath.WalkDir(path, func(_ string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
-			total += info.Size()
-		}
-		return nil
-	})
-	return total
-}
-
-// files lists everything a chat's session keeps on disk: its folder, its git
-// history and its Claude conversation. All finished edits are on GitHub.
-func (w *worker) files(c *chat) []string {
-	paths := []string{filepath.Join(w.gitDirs, c.ID)}
-	for _, dir := range []string{c.Dir, c.Next} {
-		if dir == "" {
-			continue
-		}
-		root := filepath.Join(w.ws, dir)
-		paths = append(paths, root)
-	}
-	for _, t := range c.Talks {
-		paths = append(paths, w.talkFiles(c, t)...)
-	}
-	return append(paths, filepath.Join(w.tmp, c.ID))
-}
 
 // tidy removes sessions unused for keep, then the least recently used ones
 // until everything fits in limit bytes. Chats with a request running and
@@ -54,16 +24,16 @@ func (d *dingo) tidy(now time.Time) {
 	trimLog(d.logPath)
 	type entry struct {
 		key  string
-		c    *chat
+		c    *work.Chat
 		size int64
 	}
 	var all []entry
 	// Claude conversations live outside Dingo's folder but count as its space.
-	total := size(filepath.Dir(d.work.ws))
+	total := work.Size(filepath.Dir(d.work.Ws))
 	d.mu.Lock()
 	for key, c := range d.st.Chats {
 		if c.Used.IsZero() { // from before this was recorded
-			c = c.clone()
+			c = c.Clone()
 			c.Used = now
 			d.st.Chats[key] = c
 			if l := d.lanes[key]; l != nil && l.mu.TryLock() {
@@ -77,10 +47,10 @@ func (d *dingo) tidy(now time.Time) {
 	}
 	d.mu.Unlock()
 	for i := range all {
-		for n, p := range d.work.files(all[i].c) {
-			s := size(p)
+		for n, p := range d.work.Files(all[i].c) {
+			s := work.Size(p)
 			all[i].size += s
-			if rel, err := filepath.Rel(d.work.projects, p); n > 0 && err == nil && filepath.IsLocal(rel) {
+			if rel, err := filepath.Rel(d.work.Projects, p); n > 0 && err == nil && filepath.IsLocal(rel) {
 				total += s
 			}
 		}
@@ -109,16 +79,16 @@ func (d *dingo) forget(key string) bool {
 		return false // in use after all
 	}
 	defer l.mu.Unlock()
-	for _, p := range d.work.files(l.c) {
+	for _, p := range d.work.Files(l.c) {
 		if err := os.RemoveAll(p); err != nil {
 			log.Printf("removing a session: %v", err)
 			return false // its record stays, so this is tried again
 		}
 	}
-	*l.c = chat{ID: l.c.ID, Title: l.c.Title, Dir: l.c.Dir, Used: l.c.Used, Choice: l.c.Choice, Ready: l.c.Ready, Landed: l.c.Landed}
+	*l.c = work.Chat{ID: l.c.ID, Title: l.c.Title, Dir: l.c.Dir, Used: l.c.Used, Choice: l.c.Choice, Ready: l.c.Ready, Landed: l.c.Landed}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.st.Chats[key] = l.c.clone()
+	d.st.Chats[key] = l.c.Clone()
 	return true
 }
 

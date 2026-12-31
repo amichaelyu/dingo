@@ -1,4 +1,4 @@
-package dingo
+package work
 
 import (
 	"bytes"
@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/texts"
+	"github.com/amichaelyu/dingo/src/util"
 )
 
 // Everyone who may ask for changes to a repo may use the rest of GitHub for it
@@ -30,7 +33,7 @@ type order struct {
 	body   string // the lines below it, for an issue or pull request
 }
 
-const maxLooks = 4 // lookups in one request
+const MaxLooks = 4 // lookups in one request
 
 var (
 	orderLine = regexp.MustCompile(`^[ \t]*(MERGE|UNDO|PR|ISSUE|COMMENT|CLOSE|DELETE BRANCH|LOOK)(?:[ \t]+([A-Za-z0-9-]+/[A-Za-z0-9_.-]+))?(?:[ \t]+#(\d+))?[ \t]*(?::[ \t]*(.*?))?[ \t]*$`)
@@ -78,12 +81,12 @@ func parseOrder(line string) (o order, ok bool) {
 	if m == nil {
 		return o, false
 	}
-	o = order{verb: m[1], repo: repoKey(m[2]), text: m[4]}
+	o = order{verb: m[1], repo: RepoKey(m[2]), text: m[4]}
 	o.number, _ = strconv.Atoi(m[3])
 	switch o.verb {
 	case "MERGE", "UNDO":
 		if o.text != "" { // "MERGE: owner/name"
-			o.repo, o.text = repoKey(o.text), ""
+			o.repo, o.text = RepoKey(o.text), ""
 			return o, o.repo != ""
 		}
 		return o, o.number == 0
@@ -97,8 +100,8 @@ func parseOrder(line string) (o order, ok bool) {
 	return o, o.text != "" || o.number > 0 // LOOK
 }
 
-// calledFor lists the orders that some words ask for.
-func calledFor(words string) (verbs []string) {
+// CalledFor lists the orders that some words ask for.
+func CalledFor(words string) (verbs []string) {
 	for verb, call := range calls {
 		if call.MatchString(words) {
 			verbs = append(verbs, verb)
@@ -107,29 +110,29 @@ func calledFor(words string) (verbs []string) {
 	return verbs
 }
 
-// offers lists what an answer offers to do, so that "yes" is enough.
-func offers(reply string) []string {
-	if !asks(reply) {
+// Offers lists what an answer offers to do, so that "yes" is enough.
+func Offers(reply string) []string {
+	if !texts.Asks(reply) {
 		return nil
 	}
-	return calledFor(reply)
+	return CalledFor(reply)
 }
 
 // target finds the repo an order is about.
-func (c *chat) target(o order) (name, problem string) {
+func (c *Chat) target(o order) (name, problem string) {
 	if o.repo != "" {
-		if _, ok := c.repos[o.repo]; !ok {
+		if _, ok := c.Repos[o.repo]; !ok {
 			return "", "I don't have " + o.repo + " in this chat."
 		}
 		return o.repo, ""
 	}
-	if len(c.repos) == 1 {
-		for name := range c.repos {
+	if len(c.Repos) == 1 {
+		for name := range c.Repos {
 			return name, ""
 		}
 	}
 	if o.verb == "MERGE" || o.verb == "PR" { // the one with a change waiting, if that is clear
-		for n := range c.repos {
+		for n := range c.Repos {
 			if c.waiting(n) != "" {
 				if name != "" {
 					return "", "Which project do you mean?"
@@ -147,8 +150,8 @@ func (c *chat) target(o order) (name, problem string) {
 
 // carryOut does one order and returns a line for the reply. merged is set if
 // it put the waiting change on the main branch.
-func (w *worker) carryOut(ctx context.Context, c *chat, name string, o order) (note string, merged bool, err error) {
-	r := c.repos[name]
+func (w *Worker) carryOut(ctx context.Context, c *Chat, name string, o order) (note string, merged bool, err error) {
+	r := c.Repos[name]
 	switch o.verb {
 	case "MERGE":
 		return w.merge(ctx, c, name)
@@ -160,16 +163,16 @@ func (w *worker) carryOut(ctx context.Context, c *chat, name string, o order) (n
 		if branch == "" {
 			return "There's no change waiting to open a pull request for.", false, nil
 		}
-		out, err := w.gh(ctx, "pr", "create", "-R", name, "--head="+branch, "--base="+r.Base, "--title="+o.text, "--body="+o.body)
+		out, err := w.Gh(ctx, "pr", "create", "-R", name, "--head="+branch, "--base="+r.Base, "--title="+o.text, "--body="+o.body)
 		return ghNote("🐾 Pull request: ", out, err), false, nil
 	case "ISSUE":
-		out, err := w.gh(ctx, "issue", "create", "-R", name, "--title="+o.text, "--body="+o.body)
+		out, err := w.Gh(ctx, "issue", "create", "-R", name, "--title="+o.text, "--body="+o.body)
 		return ghNote("🐾 Issue: ", out, err), false, nil
 	case "COMMENT":
-		out, err := w.gh(ctx, "api", fmt.Sprintf("repos/%s/issues/%d/comments", name, o.number), "-f", "body="+o.text, "--jq", ".html_url")
+		out, err := w.Gh(ctx, "api", fmt.Sprintf("repos/%s/issues/%d/comments", name, o.number), "-f", "body="+o.text, "--jq", ".html_url")
 		return ghNote("🐾 Comment: ", out, err), false, nil
 	case "CLOSE":
-		out, err := w.gh(ctx, "api", "-X", "PATCH", fmt.Sprintf("repos/%s/issues/%d", name, o.number), "-f", "state=closed", "--jq", ".html_url")
+		out, err := w.Gh(ctx, "api", "-X", "PATCH", fmt.Sprintf("repos/%s/issues/%d", name, o.number), "-f", "state=closed", "--jq", ".html_url")
 		return ghNote("✅ Closed: ", out, err), false, nil
 	case "DELETE BRANCH":
 		if !branchOK.MatchString(o.text) || strings.Contains(o.text, "..") {
@@ -178,7 +181,7 @@ func (w *worker) carryOut(ctx context.Context, c *chat, name string, o order) (n
 		if o.text == r.Base {
 			return "I won't delete " + r.Base + ", that's the live version.", false, nil
 		}
-		if _, err := w.gh(ctx, "api", "-X", "DELETE", "repos/"+name+"/git/refs/heads/"+o.text); err != nil {
+		if _, err := w.Gh(ctx, "api", "-X", "DELETE", "repos/"+name+"/git/refs/heads/"+o.text); err != nil {
 			return ghNote("", "", err), false, nil
 		}
 		if c.Ready[name] == o.text {
@@ -195,26 +198,26 @@ func (w *worker) carryOut(ctx context.Context, c *chat, name string, o order) (n
 func ghNote(label, out string, err error) string {
 	if err != nil {
 		log.Printf("github: %v", err)
-		return "GitHub didn't do that: " + short(err.Error(), 200)
+		return "GitHub didn't do that: " + util.Short(err.Error(), 200)
 	}
 	return label + strings.TrimSpace(out)
 }
 
 // look answers a LOOK. What it returns was written by anyone, so the agent is
 // told to take it as information.
-func (w *worker) look(ctx context.Context, c *chat, name string, o order) string {
+func (w *Worker) look(ctx context.Context, c *Chat, name string, o order) string {
 	var out string
 	var err error
 	list := func(kind string) (string, error) {
-		return w.gh(ctx, kind, "list", "-R", name, "--limit", "30", "--json", "number,title,author,url", "--jq", `.[] | "#\(.number) \(.title) (by \(.author.login)) \(.url)"`)
+		return w.Gh(ctx, kind, "list", "-R", name, "--limit", "30", "--json", "number,title,author,url", "--jq", `.[] | "#\(.number) \(.title) (by \(.author.login)) \(.url)"`)
 	}
 	switch what := strings.ToLower(o.text); {
 	case o.number > 0:
 		path := fmt.Sprintf("repos/%s/issues/%d", name, o.number)
-		out, err = w.gh(ctx, "api", path, "--jq", `"#\(.number) \(.title) [\(.state)] by \(.user.login)\n\n\(.body // "")"`)
+		out, err = w.Gh(ctx, "api", path, "--jq", `"#\(.number) \(.title) [\(.state)] by \(.user.login)\n\n\(.body // "")"`)
 		if err == nil {
 			var said string
-			said, err = w.gh(ctx, "api", path+"/comments", "--jq", `.[] | "\n--- \(.user.login):\n\(.body)"`)
+			said, err = w.Gh(ctx, "api", path+"/comments", "--jq", `.[] | "\n--- \(.user.login):\n\(.body)"`)
 			out += said
 		}
 	case what == "issues":
@@ -222,19 +225,19 @@ func (w *worker) look(ctx context.Context, c *chat, name string, o order) string
 	case what == "prs" || what == "pull requests":
 		out, err = list("pr")
 	case what == "branches":
-		out, err = w.gh(ctx, "api", "repos/"+name+"/branches?per_page=100", "--jq", ".[].name")
+		out, err = w.Gh(ctx, "api", "repos/"+name+"/branches?per_page=100", "--jq", ".[].name")
 	case what == "history":
-		out, err = w.git(ctx, c, name, "log", "-25", "--format=%h %ad %an: %s", "--date=short", "origin/"+c.repos[name].Base)
+		out, err = w.git(ctx, c, name, "log", "-25", "--format=%h %ad %an: %s", "--date=short", "origin/"+c.Repos[name].Base)
 	default:
 		return "You can look at issues, prs, branches, history or a number like #12."
 	}
 	if err != nil {
-		return "That failed: " + short(err.Error(), 300)
+		return "That failed: " + util.Short(err.Error(), 300)
 	}
 	if out = strings.TrimSpace(out); out == "" {
 		return "There are none."
 	}
-	return short(out, 12000)
+	return util.Short(out, 12000)
 }
 
 // landed is a change that Dingo put on a main branch.
@@ -245,8 +248,8 @@ type landed struct {
 
 // undo takes the last change that was merged from this chat off the main
 // branch again, with a new commit.
-func (w *worker) undo(ctx context.Context, c *chat, name string) (string, error) {
-	base, done := c.repos[name].Base, c.Landed[name]
+func (w *Worker) undo(ctx context.Context, c *Chat, name string) (string, error) {
+	base, done := c.Repos[name].Base, c.Landed[name]
 	if len(done) == 0 {
 		return "I haven't merged anything from this chat that I could undo.", nil
 	}
@@ -261,7 +264,7 @@ func (w *worker) undo(ctx context.Context, c *chat, name string) (string, error)
 		_, err := w.git(ctx, c, name, "revert", "--no-commit", "-m", "1", last.Commit)
 		if err == nil {
 			message := fmt.Sprintf("Undo \"Merge %s\"\n\nThis reverts commit %s.", last.Branch, last.Commit)
-			_, err = w.git(ctx, c, name, "commit", "-q", "--no-verify", w.sign(ctx), "-m", c.credit(message))
+			_, err = w.git(ctx, c, name, "commit", "-q", "--no-verify", w.Sign(ctx), "-m", c.credit(message))
 		}
 		if err != nil {
 			log.Printf("undoing: %v", err)
@@ -283,8 +286,8 @@ func (w *worker) undo(ctx context.Context, c *chat, name string) (string, error)
 	return fmt.Sprintf("✅ Undone. %s is back to how it was before that change.", base), nil
 }
 
-// runGH runs GitHub's own program, which is signed in on this Mac.
-func runGH(ctx context.Context, args ...string) (string, error) {
+// RunGH runs GitHub's own program, which is signed in on this Mac.
+func RunGH(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...)

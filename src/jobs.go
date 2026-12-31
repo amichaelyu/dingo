@@ -10,6 +10,11 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/connect"
+	"github.com/amichaelyu/dingo/src/texts"
+	"github.com/amichaelyu/dingo/src/util"
+	"github.com/amichaelyu/dingo/src/work"
 )
 
 const (
@@ -25,10 +30,10 @@ const (
 // job is a message that still needs its reply delivered. Each is a file in
 // data/jobs until then, so a restart picks it up again.
 type job struct {
-	Msg   message   `json:"msg"`
-	At    time.Time `json:"at"`
-	Runs  int       `json:"runs"`
-	Reply string    `json:"reply"` // set once the work is done
+	Msg   connect.Message `json:"msg"`
+	At    time.Time       `json:"at"`
+	Runs  int             `json:"runs"`
+	Reply string          `json:"reply"` // set once the work is done
 
 	Talk  string          `json:"talk,omitempty"`  // the session it is for
 	By    string          `json:"by,omitempty"`    // the agent whose answer it is
@@ -43,14 +48,14 @@ type job struct {
 }
 
 func (d *dingo) jobPath(j *job) string {
-	return filepath.Join(d.data, "jobs", chatID(j.Msg.ID)+".json")
+	return filepath.Join(d.data, "jobs", util.Hash(j.Msg.ID)+".json")
 }
 
 func (d *dingo) saveJob(j *job) {
 	b, err := json.Marshal(j)
 	if err == nil {
 		if err = os.MkdirAll(filepath.Join(d.data, "jobs"), 0o700); err == nil {
-			err = writeFile(d.jobPath(j), b)
+			err = util.WriteFile(d.jobPath(j), b)
 		}
 	}
 	if err != nil {
@@ -116,8 +121,8 @@ func caught() {
 // lane runs one chat's requests in order. Different chats run in parallel.
 type lane struct {
 	mu      sync.Mutex // held while a request runs; guards c
-	c       *chat
-	queue   []func(*chat) // guarded by dingo.mu, like running
+	c       *work.Chat
+	queue   []func(*work.Chat) // guarded by dingo.mu, like running
 	running bool
 	busy    bool               // with a request, and not just a small chore; guarded by dingo.mu, like the rest
 	pending []*job             // requests that haven't started
@@ -130,17 +135,17 @@ func (d *dingo) lane(key string) *lane {
 	defer d.mu.Unlock()
 	l := d.lanes[key]
 	if l == nil {
-		l = &lane{c: &chat{ID: chatID(key)}}
+		l = &lane{c: &work.Chat{ID: util.Hash(key)}}
 		if saved := d.st.Chats[key]; saved != nil {
-			l.c = saved.clone()
-			l.c.upgrade()
+			l.c = saved.Clone()
+			l.c.Upgrade()
 		}
 		d.lanes[key] = l
 	}
 	return l
 }
 
-func (d *dingo) enqueue(key string, f func(*chat)) {
+func (d *dingo) enqueue(key string, f func(*work.Chat)) {
 	l := d.lane(key)
 	d.wg.Add(1)
 	d.mu.Lock()
@@ -174,9 +179,9 @@ func (d *dingo) drain(l *lane) {
 }
 
 // publish saves a chat's state. Others only ever see the saved copy.
-func (d *dingo) publish(key string, c *chat) {
+func (d *dingo) publish(key string, c *work.Chat) {
 	d.mu.Lock()
-	d.st.Chats[key] = c.clone()
+	d.st.Chats[key] = c.Clone()
 	d.mu.Unlock()
 	d.saveState()
 }
@@ -258,15 +263,15 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 			log.Printf("sending panicked: %v", r)
 		}
 	}()
-	parts := splitAnswer(j.Reply)
+	parts := texts.SplitAnswer(j.Reply)
 	for try := 1; j.Sent < len(parts); try++ {
 		part := parts[j.Sent]
 		if j.By != "" && j.Sent == len(parts)-1 {
-			part.text += "\n\n*— " + j.By + "*" // so people can tell who answered
+			part.Text += "\n\n*— " + j.By + "*" // so people can tell who answered
 		}
 		err := d.send(j, part, again)
 		if err == nil {
-			log.Printf("replied: %q", part.text)
+			log.Printf("replied: %q", part.Text)
 			if j.Sent++; j.Sent < len(parts) {
 				d.saveJob(j) // so a restart doesn't repeat it
 			}
@@ -274,7 +279,7 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 			continue
 		}
 		log.Printf("sending failed (try %d): %v", try, err)
-		if try == 3 || errors.Is(err, errUnreachable) {
+		if try == 3 || errors.Is(err, connect.ErrUnreachable) {
 			return err
 		}
 		time.Sleep(time.Duration(try) * d.pause)
@@ -283,16 +288,16 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 }
 
 // send sends one text. Replying to it then leads to its session.
-func (d *dingo) send(j *job, part textPart, again bool) error {
-	plain, markup := render(part.text)
+func (d *dingo) send(j *job, part texts.TextPart, again bool) error {
+	plain, markup := texts.Render(part.Text)
 	under := j.Under
-	if to := j.To[part.to]; to != nil {
+	if to := j.To[part.To]; to != nil {
 		under = to
 	}
-	id, err := d.client.Send(outgoing{To: j.Msg.Chat, Text: plain, HTML: markup, Reply: under, Again: again})
+	id, err := d.client.Send(connect.Outgoing{To: j.Msg.Chat, Text: plain, HTML: markup, Reply: under, Again: again})
 	if err == nil && id != "" && j.Talk != "" {
 		key := j.Msg.Chat.ID
-		d.enqueue(key, func(c *chat) {
+		d.enqueue(key, func(c *work.Chat) {
 			if c.Talks[j.Talk] != nil {
 				c.Threads[id] = j.Talk
 				d.publish(key, c)
@@ -304,7 +309,7 @@ func (d *dingo) send(j *job, part textPart, again bool) error {
 
 // tell sends a passing remark. If it doesn't go out, the answer still will.
 func (d *dingo) tell(j *job, text string) {
-	if err := d.send(j, textPart{text: text}, false); err != nil {
+	if err := d.send(j, texts.TextPart{Text: text}, false); err != nil {
 		log.Printf("sending %q: %v", text, err)
 		return
 	}

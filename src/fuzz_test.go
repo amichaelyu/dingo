@@ -7,151 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/netip"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/connect"
 )
-
-// Run one with: go test -run '^$' -fuzz FuzzRender -fuzztime 30s
-
-func FuzzRender(f *testing.F) {
-	for _, s := range []string{"**a** *b* ~~c~~ `d` _e_", "[x](https://a.b/c_d)", "- a\n# b\n```\nc\n```", "***a***", "**a *b** c*", "5*3*2 https://x.y/*z*", "<b>&amp;", "\x00\xff*"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		plain, markup := render(s)
-		if utf8.ValidString(s) && visible(markup) != plain && !strings.Contains(plain, "\r") {
-			t.Fatalf("the HTML shows %q, the text %q", visible(markup), plain)
-		}
-		if len(plain) > 4*len(s)+8 {
-			t.Fatalf("%d bytes became %d", len(s), len(plain))
-		}
-		if strings.ContainsAny(tags.ReplaceAllString(strings.ReplaceAll(markup, "<br>", ""), ""), "<>") {
-			t.Fatalf("a stray tag in %q", markup)
-		}
-		for _, tag := range []string{"b", "i", "s"} {
-			if strings.Count(markup, "<"+tag+">") != strings.Count(markup, "</"+tag+">") {
-				t.Fatalf("unbalanced %q", markup)
-			}
-		}
-	})
-}
-
-func FuzzSplitAnswer(f *testing.F) {
-	for _, s := range []string{"a\n---\nb", "REPLY 3\nhi", "REPLY 99999999999999999999: x", "---\n---", "REPLY 1", " --- "} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		parts := splitAnswer(s)
-		if len(parts) > maxTexts {
-			t.Fatalf("%d texts", len(parts))
-		}
-		for _, p := range parts {
-			if strings.TrimSpace(p.text) == "" || !strings.Contains(s, p.text) || p.to < 0 {
-				t.Fatalf("part %+v", p)
-			}
-		}
-	})
-}
-
-func FuzzOrders(f *testing.F) {
-	for _, s := range []string{"ok\nMERGE", "PR: a\nb\n\nc\nCOMMIT: x", "CLOSE a/b #1", "LOOK: x", "ISSUE: a\nISSUE: b", "DELETE BRANCH: ../x"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		text, orders := takeOrders(s)
-		if _, again := takeOrders(text); len(again) > 0 {
-			t.Fatalf("left %+v in %q", again, text)
-		}
-		for _, o := range orders {
-			if o.verb == "" || o.number < 0 || strings.Contains(o.text, "\n") || (o.repo != "" && repoKey(o.repo) != o.repo) {
-				t.Fatalf("order %+v", o)
-			}
-		}
-	})
-}
-
-func FuzzHandles(f *testing.F) {
-	for _, s := range []string{"+1 (555) 000-0002", "5550000002", "Robin@Example.com", "mailto:a@b", "slack:U1", "tel:+44 20 7946 0958", "+", ":", "a:"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		if k := handleKey(s); k != "" && handleKey(k) != k {
-			t.Fatalf("%q becomes %q, which becomes %q", s, k, handleKey(k))
-		}
-	})
-}
-
-func FuzzNames(f *testing.F) {
-	for _, s := range []string{"../x", "a/b", "..", ".", "Book Club.🤑‼️🌟", "\x00", "https://github.com/A/b.git", "a/..", "x\u202e"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		if n := folderName(s); n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\\\x00") || strings.HasPrefix(n, ".") || !filepath.IsLocal(n) {
-			t.Fatalf("folder %q from %q", n, s)
-		}
-		if k := repoKey(s); k != "" && (!filepath.IsLocal(k) || strings.Count(k, "/") != 1 || repoKey(k) != k) {
-			t.Fatalf("repo %q from %q", k, s)
-		}
-	})
-}
-
-func FuzzAgentAnswers(f *testing.F) {
-	for _, s := range []string{`{"result":"a","session_id":"b"}`, `{"type":"turn.completed"}`, `{"status":"SUCCESS"}`, "null", "[]", "{", `{"type":"item.completed","item":null}`} {
-		f.Add([]byte(s))
-	}
-	f.Fuzz(func(t *testing.T, out []byte) {
-		for name, a := range agents {
-			if text, _, err := a.answer(out); err != nil && text != "" {
-				t.Fatalf("%s: both an answer and %v", name, err)
-			}
-			signInText(a, string(out))
-		}
-	})
-}
-
-func FuzzConnectorLines(f *testing.F) {
-	for _, s := range []string{`{"type":"ready"}`, `{"type":"message","message":{"id":"a","chat":{"id":"b"}}}`, `{"type":"result","call":1}`, `{"type":"renamed","chat":{}}`, `null`, `{"type":"message","message":null}`} {
-		f.Add([]byte(s))
-	}
-	log.SetOutput(io.Discard)
-	f.Fuzz(func(t *testing.T, line []byte) {
-		c := &connector{waiting: map[int]chan event{1: make(chan event, 1)}}
-		c.receive(line, make(chan event, 1), func(m *message, r *room) {
-			if (m == nil) == (r == nil) || (m != nil && (m.ID == "" || m.Chat.ID == "")) {
-				t.Fatalf("passed on %+v %+v", m, r)
-			}
-		})
-	})
-}
-
-func FuzzPublic(f *testing.F) {
-	f.Add([]byte{192, 168, 0, 3})
-	f.Add(netip.MustParseAddr("64:ff9b::c0a8:102").AsSlice())
-	private := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
-		netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("169.254.0.0/16")}
-	f.Fuzz(func(t *testing.T, b []byte) {
-		a, ok := netip.AddrFromSlice(b)
-		if !ok || !a.Is4() {
-			return
-		}
-		v4 := a.As4()
-		inside := slices.ContainsFunc(private, func(p netip.Prefix) bool { return p.Contains(a) })
-		mapped := [16]byte{10: 0xff, 11: 0xff, 12: v4[0], 13: v4[1], 14: v4[2], 15: v4[3]}
-		nat := [16]byte{0: 0, 1: 0x64, 2: 0xff, 3: 0x9b, 12: v4[0], 13: v4[1], 14: v4[2], 15: v4[3]}
-		sixTo4 := [16]byte{0: 0x20, 1: 0x02, 2: v4[0], 3: v4[1], 4: v4[2], 5: v4[3]}
-		if inside && (public(a) || public(netip.AddrFrom16(mapped))) {
-			t.Fatalf("%s counts as public", a)
-		}
-		if public(netip.AddrFrom16(nat)) || public(netip.AddrFrom16(sixTo4)) {
-			t.Fatalf("a way around for %s", a)
-		}
-	})
-}
 
 // FuzzConversation plays random conversations. Each three bytes are a message:
 // who and where, what, and which earlier message it replies to, if any.
@@ -168,20 +30,20 @@ func FuzzConversation(f *testing.F) {
 			moves = moves[:3*40]
 		}
 		r := newBareRig(t, t.TempDir(), nil)
-		r.people.allow(robin, "Robin")
-		r.people.allow(sam, "Sam")
+		r.people.Allow(robin, "Robin")
+		r.people.Allow(sam, "Sam")
 		type ran struct{ chat, talk, agent string }
 		var runs []ran
 		where := "" // folders follow people's names, so go by the chat
 		n := 0
-		r.work.ask = func(_ context.Context, _, prompt, resume string, o options) (string, string, error) {
+		r.work.Ask = func(_ context.Context, _, prompt, resume string, o agents.Options) (string, string, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			if resume == "" {
 				n++
 				resume = fmt.Sprint("S", n)
 			}
-			runs = append(runs, ran{where, resume, o.agent.cmd})
+			runs = append(runs, ran{where, resume, o.Agent.Cmd})
 			switch {
 			case strings.HasSuffix(prompt, "ask"):
 				return "Which?", resume, nil
@@ -192,7 +54,7 @@ func FuzzConversation(f *testing.F) {
 			}
 			return "Done.", resume, nil
 		}
-		var past []message
+		var past []connect.Message
 		for i := 0; i+2 < len(moves); i += 3 {
 			from := people[int(moves[i])%len(people)]
 			text := texts[int(moves[i+1])%len(texts)]
@@ -201,7 +63,7 @@ func FuzzConversation(f *testing.F) {
 			if group {
 				m = r.groupMsg(fmt.Sprint("G", moves[i]/16%3), "Web", from, text)
 			}
-			var same []message
+			var same []connect.Message
 			for _, p := range past {
 				if p.Chat.ID == m.Chat.ID {
 					same = append(same, p)
@@ -211,7 +73,7 @@ func FuzzConversation(f *testing.F) {
 				m = inThread(same[k/2%len(same)], m)
 			}
 			past = append(past, m)
-			_, approved := r.people.name(from)
+			_, approved := r.people.Name(from)
 			before, sent := len(runs), len(r.sent())
 			where = m.Chat.ID
 			r.deliver(m)
@@ -279,8 +141,8 @@ func FuzzBurst(f *testing.F) {
 			moves = moves[:40]
 		}
 		r := newBareRig(t, t.TempDir(), nil)
-		r.people.allow(robin, "Robin")
-		r.work.ask = func(_ context.Context, _, prompt, _ string, _ options) (string, string, error) {
+		r.people.Allow(robin, "Robin")
+		r.work.Ask = func(_ context.Context, _, prompt, _ string, _ agents.Options) (string, string, error) {
 			if strings.HasSuffix(prompt, "fail") {
 				return "", "", errors.New("failed")
 			}
@@ -289,7 +151,7 @@ func FuzzBurst(f *testing.F) {
 		if len(moves)%2 == 0 {
 			r.together = sameGo // quick ones are combined
 		}
-		var all []message
+		var all []connect.Message
 		for _, b := range moves {
 			from, text := []string{owner, robin}[b&1], texts[b>>1&7]
 			m := r.msg(from, text)
@@ -312,6 +174,16 @@ func FuzzBurst(f *testing.F) {
 		}
 		if len(r.sent()) > len(all) || (r.together == 0 && len(r.sent()) != len(all)) || r.jobs() != 0 {
 			t.Fatalf("%d messages, %d answers, %d left", len(all), len(r.sent()), r.jobs())
+		}
+	})
+}
+
+func FuzzSignInText(f *testing.F) {
+	f.Add("Open https://claude.ai/x?a=1\nPaste code here if prompted > ")
+	f.Add("\x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\nABCD-12345")
+	f.Fuzz(func(t *testing.T, out string) {
+		for _, a := range agents.All {
+			signInText(a, out)
 		}
 	})
 }

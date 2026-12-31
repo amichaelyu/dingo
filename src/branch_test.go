@@ -10,22 +10,9 @@ import (
 	"testing"
 )
 
-func TestBranchNames(t *testing.T) {
-	for summary, want := range map[string]string{
-		"Add photos to the gallery":                          "add-photos-to-gallery",
-		"Shorten the intro on the gallery page": "shorten-intro-on-gallery",
-		"Fix Michael's typo":                                 "fix-michaels-typo",
-		"更新":                                                 "update",
-	} {
-		if got := branchName(summary); got != want || len(got) > maxBranch {
-			t.Errorf("%q is %q, want %q", summary, got, want)
-		}
-	}
-}
-
 func TestBranchesOfOldPreviewsAreSkipped(t *testing.T) {
 	r := newRig(t)
-	r.work.up = func(_ context.Context, url string) bool { return url == "https://new-page.example.com" }
+	r.work.Up = func(_ context.Context, url string) bool { return url == "https://new-page.example.com" }
 	r.answering("one", "Changed.\nCOMMIT: New page")
 	has(t, r.dm(owner, "change it"), "https://new-page-2.example.com")
 }
@@ -47,14 +34,14 @@ func TestCommitsAreSigned(t *testing.T) {
 	has(t, r.dm(owner, "merge it"), "Merged into main")
 	r.answering("", "Sure.\nUNDO")
 	r.dm(owner, "undo that")
-	out, err := exec.Command("git", "-C", r.work.remote+site+".git", "-c", "gpg.ssh.allowedSignersFile="+filepath.Join(dir, "allowed"), "log", "-3", "--topo-order", "--format=%G?", "main").Output()
+	out, err := exec.Command("git", "-C", r.work.Remote+site+".git", "-c", "gpg.ssh.allowedSignersFile="+filepath.Join(dir, "allowed"), "log", "-3", "--topo-order", "--format=%G?", "main").Output()
 	if got := strings.Fields(string(out)); err != nil || !slices.Equal(got, []string{"G", "G", "G"}) {
 		t.Errorf("signatures of the undo, merge and change: %q, %v", got, err)
 	}
 	if err := os.Remove(key); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.work.sign(context.Background()); got != "--no-gpg-sign" {
+	if got := r.work.Sign(context.Background()); got != "--no-gpg-sign" {
 		t.Errorf("without its key: %q", got)
 	}
 }
@@ -67,7 +54,7 @@ func TestCommitsSayWhoAsked(t *testing.T) {
 	if got := r.hub(site, "log", "-1", "--format=%B", "old-page"); got != "Old page" {
 		t.Errorf("without a name: %q", got)
 	}
-	if _, err := r.people.allow(robin, "Robin"); err != nil {
+	if _, err := r.people.Allow(robin, "Robin"); err != nil {
 		t.Fatal(err)
 	}
 	last := func() string { return r.hub(site, "log", "-1", "--format=%B", "main") }

@@ -1,4 +1,4 @@
-package dingo
+package work
 
 import (
 	"bytes"
@@ -12,6 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/util"
 )
 
 // Claude's login on this Mac is in the Keychain, which the sandbox can't open.
@@ -66,10 +69,10 @@ func renewLogin(ctx context.Context) error {
 }
 
 // givePass puts a fresh pass in home, if the one there is about to run out.
-func (w *worker) givePass(ctx context.Context, home string) error {
+func (w *Worker) givePass(ctx context.Context, home string) error {
 	w.passes.Lock()
 	defer w.passes.Unlock()
-	if time.Until(w.passUntil) > passMargin && exists(passPath(home)) {
+	if time.Until(w.passUntil) > passMargin && util.Exists(passPath(home)) {
 		return nil
 	}
 	pass, until, err := macLogin(ctx)
@@ -82,33 +85,33 @@ func (w *worker) givePass(ctx context.Context, home string) error {
 		return err
 	}
 	if time.Until(until) <= 0 {
-		return agentError{"Claude's login on this Mac has run out"}
+		return agents.Error{Text: "Claude's login on this Mac has run out"}
 	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
 	}
-	if err := writeFile(passPath(home), pass); err != nil {
+	if err := util.WriteFile(passPath(home), pass); err != nil {
 		return err
 	}
 	w.passUntil = until
 	return nil
 }
 
-// askHere runs one request on this Mac's logins.
-func (w *worker) askHere(ctx context.Context, dir, prompt, resume string, o options) (text, id string, err error) {
-	if o.agent.cmd == "claude" && !o.full {
-		if err := w.givePass(ctx, o.home); err != nil {
+// AskHere runs one request on this Mac's logins.
+func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agents.Options) (text, id string, err error) {
+	if o.Agent.Cmd == "claude" && !o.Full {
+		if err := w.givePass(ctx, o.Home); err != nil {
 			return "", "", err
 		}
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		go w.keepPass(ctx, o.home)
+		go w.keepPass(ctx, o.Home)
 	}
-	return askAgent(ctx, dir, prompt, resume, o)
+	return agents.Ask(ctx, dir, prompt, resume, o)
 }
 
 // keepPass renews the pass while a request runs. Claude picks up the new one.
-func (w *worker) keepPass(ctx context.Context, home string) {
+func (w *Worker) keepPass(ctx context.Context, home string) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {

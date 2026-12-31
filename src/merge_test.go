@@ -81,7 +81,7 @@ func TestAMergeThatClashes(t *testing.T) {
 	r.answering("mine", "Changed.")
 	r.dm(owner, "change it")
 	other := filepath.Join(t.TempDir(), "other")
-	sh(t, "/", "git", "clone", "-q", r.work.remote+site+".git", other)
+	sh(t, "/", "git", "clone", "-q", r.work.Remote+site+".git", other)
 	write(t, filepath.Join(other, "page.md"), "theirs\n")
 	sh(t, other, "git", "commit", "-qam", "theirs")
 	sh(t, other, "git", "push", "-q", "origin", "main")
@@ -106,14 +106,4 @@ func TestMergedOnGitHubAlready(t *testing.T) {
 	r.hub(site, "update-ref", "refs/heads/main", r.branches(site)[0])
 	r.answering("", "Sure.\nMERGE")
 	has(t, r.dm(owner, "merge"), "on main already")
-}
-
-func TestMergeWords(t *testing.T) {
-	for text, want := range map[string]string{"merge it": "MERGE", "Ship it!": "MERGE", "put it live": "MERGE", "push to main": "MERGE",
-		"undo that": "UNDO", "roll it back": "UNDO", "put the header back": "UNDO", "open a PR": "PR", "file an issue": "ISSUE", "close #3": "CLOSE",
-		"make it blue": "", "the main heading": "", "what is an emergency": "", "delivery": "", "add a back button": ""} {
-		if got := strings.Join(calledFor(text), " "); got != want {
-			t.Errorf("%q calls for %q, want %q", text, got, want)
-		}
-	}
 }

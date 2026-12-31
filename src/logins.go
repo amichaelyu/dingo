@@ -7,10 +7,12 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/util"
 )
 
 // Everything runs on Michael's subscriptions, with the logins of this Mac.
@@ -21,7 +23,7 @@ import (
 
 // pending is a sign-in that is waiting for Michael.
 type pending struct {
-	agent  *agent
+	agent  *agents.Agent
 	stdin  io.WriteCloser
 	cancel context.CancelFunc
 }
@@ -33,22 +35,22 @@ func (d *dingo) signInCode(text string) *pending {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.login != nil && d.login.agent.cmd != "codex" { // that one takes no code
+	if d.login != nil && d.login.agent.Cmd != "codex" { // that one takes no code
 		return d.login
 	}
 	return nil
 }
 
-func (d *dingo) signIn(j *job, a *agent) {
-	if _, err := agentPath(a); err != nil {
+func (d *dingo) signIn(j *job, a *agents.Agent) {
+	if _, err := agents.Path(a); err != nil {
 		log.Printf("signing in: %v", err)
-		d.answer(j, a.name+" isn't installed on this Mac yet.")
+		d.answer(j, a.Name+" isn't installed on this Mac yet.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	if d.signedIn(ctx, a) {
-		d.answer(j, "Already signed in to "+a.name+", mate. 🐾")
+		d.answer(j, "Already signed in to "+a.Name+", mate. 🐾")
 		return
 	}
 	err := d.runSignIn(ctx, cancel, j, a)
@@ -58,13 +60,13 @@ func (d *dingo) signIn(j *job, a *agent) {
 	if err == nil && !d.signedIn(ctx, a) {
 		err = errors.New("still not signed in")
 	}
-	reply := "You're in. 🐾 " + a.name + " is ready to go."
-	if a.cmd == "agy" {
+	reply := "You're in. 🐾 " + a.Name + " is ready to go."
+	if a.Cmd == "agy" {
 		reply += " That's for groups and other people. Our own chat uses the login on the Mac itself."
 	}
 	if err != nil {
-		log.Printf("signing in to %s: %v", a.name, err)
-		reply = "Crikey, signing in to " + a.name + " didn't work. Text \"login " + a.cmd + "\" to have another go."
+		log.Printf("signing in to %s: %v", a.Name, err)
+		reply = "Crikey, signing in to " + a.Name + " didn't work. Text \"login " + a.Cmd + "\" to have another go."
 	}
 	d.answer(&job{Msg: j.Msg, At: time.Now()}, reply)
 }
@@ -76,13 +78,13 @@ var (
 )
 
 // signInText turns what a sign-in printed into a text, or "" if it isn't all there yet.
-func signInText(a *agent, out string) string {
+func signInText(a *agents.Agent, out string) string {
 	out = escapes.ReplaceAllString(out, "")
 	link := signInLink.FindString(out)
 	if link == "" {
 		return ""
 	}
-	if a.cmd == "codex" {
+	if a.Cmd == "codex" {
 		code := deviceCode.FindString(out)
 		if code == "" {
 			return ""
@@ -96,27 +98,27 @@ func signInText(a *agent, out string) string {
 }
 
 // loginCommand prepares a sign-in or status command. Call cleanup after it.
-func (d *dingo) loginCommand(ctx context.Context, a *agent, args []string) (cmd *exec.Cmd, cleanup func(), err error) {
+func (d *dingo) loginCommand(ctx context.Context, a *agents.Agent, args []string) (cmd *exec.Cmd, cleanup func(), err error) {
 	work, err := os.MkdirTemp("", "dingo-login-")
 	if err != nil {
 		return nil, nil, err
 	}
 	cleanup = func() { os.RemoveAll(work) }
-	if a.cmd == "agy" {
-		if cmd, err = sandboxed(ctx, a, d.work.agentHome(a.cmd, false), work, work, args...); err != nil {
+	if a.Cmd == "agy" {
+		if cmd, err = agents.Sandboxed(ctx, a, d.work.AgentHome(a.Cmd, false), work, work, args...); err != nil {
 			cleanup()
 			return nil, nil, err
 		}
 	} else {
-		cmd = exec.CommandContext(ctx, a.cmd, args...)
+		cmd = exec.CommandContext(ctx, a.Cmd, args...)
 		cmd.Dir = work
 	}
 	cmd.WaitDelay = 5 * time.Second
 	return cmd, cleanup, nil
 }
 
-func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job, a *agent) error {
-	cmd, cleanup, err := d.loginCommand(ctx, a, a.login)
+func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job, a *agents.Agent) error {
+	cmd, cleanup, err := d.loginCommand(ctx, a, a.Login)
 	if err != nil {
 		return err
 	}
@@ -168,36 +170,17 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 	return err
 }
 
-func (d *dingo) signedIn(ctx context.Context, a *agent) bool {
-	if a.cmd == "agy" && !exists(d.work.agentHome(a.cmd, false)) {
+func (d *dingo) signedIn(ctx context.Context, a *agents.Agent) bool {
+	if a.Cmd == "agy" && !util.Exists(d.work.AgentHome(a.Cmd, false)) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd, cleanup, err := d.loginCommand(ctx, a, a.status)
+	cmd, cleanup, err := d.loginCommand(ctx, a, a.Status)
 	if err != nil {
-		log.Printf("checking %s: %v", a.name, err)
+		log.Printf("checking %s: %v", a.Name, err)
 		return false
 	}
 	defer cleanup()
 	return cmd.Run() == nil
-}
-
-// agentHome is the folder an agent keeps its conversations under.
-func (w *worker) agentHome(name string, full bool) string {
-	switch {
-	case name == "codex":
-		return filepath.Join(w.home, ".codex")
-	case full:
-		return w.home
-	}
-	return filepath.Join(w.logins, name)
-}
-
-// projectsOf is where Claude Code keeps a chat's conversations.
-func (w *worker) projectsOf(c *chat) string {
-	if c.Full {
-		return w.projects
-	}
-	return filepath.Join(w.agentHome("claude", false), "projects")
 }

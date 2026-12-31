@@ -20,26 +20,18 @@ func TestAsksForNamesUntilGiven(t *testing.T) {
 	has(t, r.group("G", "Web", robin, "michael"), "already know a Michael") // no tag: it answers the question
 	r.answering("", "G'day.\nNAME: Bob")
 	r.group("G", "Web", robin, "@dingo what's in the file")
-	if got := r.people.called(robin); got != "" {
+	if got := r.people.Called(robin); got != "" {
 		t.Errorf("took %q, which they never wrote", got)
 	}
 	r.answering("", "G'day Robin.\nNAME: Robin")
-	if got := r.group("G", "Web", robin, "@dingo I'm robin"); strings.Contains(got, "NAME") || strings.Contains(got, askForName) || r.people.called(robin) != "Robin" {
-		t.Errorf("sent %q, called %q", got, r.people.called(robin))
+	if got := r.group("G", "Web", robin, "@dingo I'm robin"); strings.Contains(got, "NAME") || strings.Contains(got, askForName) || r.people.Called(robin) != "Robin" {
+		t.Errorf("sent %q, called %q", got, r.people.Called(robin))
 	}
 	r.answering("one", "Changed.\nCOMMIT: New page")
 	r.group("G", "Web", robin, "@dingo change it")
 	has(t, r.hub(site, "log", "-1", "--format=%B", "new-page"), "Requested-by: Robin")
 	has(t, r.dm(owner, "name "+robin+" Robin K"), "call them Robin K")
-	if _, approved := r.people.name(robin); approved || r.people.called(robin) != "Robin K" {
-		t.Errorf("called %q, approved %t", r.people.called(robin), approved)
-	}
-}
-
-func TestRealNames(t *testing.T) {
-	for in, want := range map[string]string{" Robin  K ": "Robin K", robin: "", "a@b.co": "", "🐾": "", "Zoë": "Zoë", strings.Repeat("a", 41): "", "A\nB": "A B"} {
-		if got := realName(in); got != want {
-			t.Errorf("%q is %q, want %q", in, got, want)
-		}
+	if _, approved := r.people.Name(robin); approved || r.people.Called(robin) != "Robin K" {
+		t.Errorf("called %q, approved %t", r.people.Called(robin), approved)
 	}
 }

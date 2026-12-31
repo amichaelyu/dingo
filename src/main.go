@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/amichaelyu/dingo/src/people"
 )
 
 const usage = `usage: dingo <command>
@@ -34,7 +36,7 @@ func Main() {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	people := &people{path: filepath.Join(root, "allowed.yaml")}
+	people := &people.People{Path: filepath.Join(root, "allowed.yaml")}
 
 	args := os.Args[2:]
 	switch os.Args[1] {
@@ -45,18 +47,18 @@ func Main() {
 			log.Fatal(usage)
 		}
 		var note string
-		note, err = people.allow(args[0], strings.Join(args[1:], " "))
+		note, err = people.Allow(args[0], strings.Join(args[1:], " "))
 		fmt.Println(note)
 	case "remove":
 		if len(args) != 1 {
 			log.Fatal(usage)
 		}
-		err = people.remove(args[0])
+		err = people.Remove(args[0])
 	case "swap": // see update.go
 		err = swap(exe, data)
 	case "list":
 		var text string
-		text, err = people.list()
+		text, err = people.List()
 		fmt.Println(text)
 	default:
 		log.Fatal(usage)

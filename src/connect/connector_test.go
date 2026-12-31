@@ -1,4 +1,4 @@
-package dingo
+package connect
 
 import (
 	"bufio"
@@ -61,23 +61,23 @@ func connectorMain(how string) {
 	}
 }
 
-func connect(t *testing.T, how string, got func(*message, *room)) (*connector, error) {
+func connect(t *testing.T, how string, got func(*Message, *Room)) (*connector, error) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(playConnector, how)
-	c, err := startConnector([]string{exe}, t.TempDir(), t.TempDir(), got)
+	c, err := Start([]string{exe}, t.TempDir(), t.TempDir(), got)
 	if c != nil {
-		t.Cleanup(func() { c.in.Close(); <-c.stopped })
+		t.Cleanup(func() { c.in.Close(); <-c.Stopped })
 	}
 	return c, err
 }
 
 func TestConnector(t *testing.T) {
-	msgs, names := make(chan *message, 9), make(chan *room, 9)
-	c, err := connect(t, "normal", func(m *message, r *room) {
+	msgs, names := make(chan *Message, 9), make(chan *Room, 9)
+	c, err := connect(t, "normal", func(m *Message, r *Room) {
 		if m != nil {
 			msgs <- m
 		} else {
@@ -93,11 +93,11 @@ func TestConnector(t *testing.T) {
 	if r := <-names; r.Title != "New" || len(msgs) != 0 {
 		t.Fatalf("got %+v and %d more messages", r, len(msgs))
 	}
-	if !c.Threads() || !c.Reactions() || c.can("typing") || c.can("formatting") {
+	if !c.Threads() || !c.Reactions() || c.Can("typing") || c.Can("formatting") {
 		t.Fatalf("features %v", c.features)
 	}
-	to := room{ID: "c", Address: json.RawMessage(`{"a":1}`)}
-	sent, err := c.Send(outgoing{To: to, Text: "hello", HTML: "<b>hello</b>", Reply: json.RawMessage(`{"r":2}`)})
+	to := Room{ID: "c", Address: json.RawMessage(`{"a":1}`)}
+	sent, err := c.Send(Outgoing{To: to, Text: "hello", HTML: "<b>hello</b>", Reply: json.RawMessage(`{"r":2}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,23 +107,23 @@ func TestConnector(t *testing.T) {
 	if strings.Contains(sent, "html") {
 		t.Fatal("sent formatting to a connector that can't use it")
 	}
-	if err := c.React(to, json.RawMessage(`{"s":1}`), markDone); err != nil {
+	if err := c.React(to, json.RawMessage(`{"s":1}`), "✅"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Typing(to); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Send(outgoing{To: to, Text: "unreachable"}); !errors.Is(err, errUnreachable) {
+	if _, err := c.Send(Outgoing{To: to, Text: "unreachable"}); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := c.Send(outgoing{To: to, Text: "fail"}); err == nil || errors.Is(err, errUnreachable) {
+	if _, err := c.Send(Outgoing{To: to, Text: "fail"}); err == nil || errors.Is(err, ErrUnreachable) {
 		t.Fatalf("got %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "f")
 	if err := c.Fetch(json.RawMessage(`{"f":3}`), path); err != nil || read(t, path) != `{"f":3}` {
 		t.Fatalf("fetch: %v", err)
 	}
-	if added, err := c.Contact("Robin", robin); !added || err != nil {
+	if added, err := c.Contact("Robin", "+15550000002"); !added || err != nil {
 		t.Fatalf("contact: %t %v", added, err)
 	}
 	// Many at once each get their own result.
@@ -131,7 +131,7 @@ func TestConnector(t *testing.T) {
 	for i := range 50 {
 		go func() {
 			text := fmt.Sprintf("n%d.", i)
-			id, err := c.Send(outgoing{To: to, Text: text})
+			id, err := c.Send(Outgoing{To: to, Text: text})
 			if err == nil && !strings.Contains(id, text) {
 				err = fmt.Errorf("%s got %s", text, id)
 			}
@@ -145,21 +145,21 @@ func TestConnector(t *testing.T) {
 	}
 	// One that dies ends its calls at once.
 	start := time.Now()
-	if _, err := c.Send(outgoing{To: to, Text: "die"}); err == nil || time.Since(start) > 10*time.Second {
+	if _, err := c.Send(Outgoing{To: to, Text: "die"}); err == nil || time.Since(start) > 10*time.Second {
 		t.Fatalf("after %s: %v", time.Since(start), err)
 	}
-	if <-c.stopped; c.err == nil {
+	if <-c.Stopped; c.Err == nil {
 		t.Fatal("no reason for stopping")
 	}
 }
 
 func TestConnectorsThatDontStart(t *testing.T) {
 	for how, want := range map[string]string{"silent death": "stopped", "future": "version 99"} {
-		if _, err := connect(t, how, func(*message, *room) {}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := connect(t, how, func(*Message, *Room) {}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", how, err)
 		}
 	}
-	if _, err := startConnector(nil, "", "", nil); err == nil {
+	if _, err := Start(nil, "", "", nil); err == nil {
 		t.Error("started without a connector")
 	}
 }

@@ -5,6 +5,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
+	"github.com/amichaelyu/dingo/src/people"
+	"github.com/amichaelyu/dingo/src/work"
 )
 
 // People often finish a thought in the next text. Those that quickly follow one
@@ -19,8 +23,8 @@ const (
 
 // asking is what accept found out about a request, for request.
 type asking struct {
-	named *agent // the agent it names, if any
-	name  string // who sent it
+	named *agents.Agent // the agent it names, if any
+	name  string        // who sent it
 	text  string
 	full  bool
 	epoch int    // see lane.epoch
@@ -63,7 +67,7 @@ func (d *dingo) cut(key string) {
 
 // takeIn returns the waiting messages that carry on from a request's last one,
 // and makes them part of it.
-func (d *dingo) takeIn(l *lane, c *chat, j *job) (more []*job) {
+func (d *dingo) takeIn(l *lane, c *work.Chat, j *job) (more []*job) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	last := j.Msg.Sent
@@ -72,7 +76,7 @@ func (d *dingo) takeIn(l *lane, c *chat, j *job) (more []*job) {
 	}
 	for _, p := range l.pending {
 		m := p.Msg
-		if p.named != nil || p.epoch != j.epoch || handleKey(m.Sender) != handleKey(j.Msg.Sender) || (p.Talk != "" && p.Talk != j.Talk) ||
+		if p.named != nil || p.epoch != j.epoch || people.HandleKey(m.Sender) != people.HandleKey(j.Msg.Sender) || (p.Talk != "" && p.Talk != j.Talk) ||
 			(m.InThread && c.Threads[m.Thread] != j.Talk) || time.Duration(m.Sent-last)*time.Millisecond >= d.together {
 			continue
 		}
@@ -89,11 +93,11 @@ func (d *dingo) takeIn(l *lane, c *chat, j *job) (more []*job) {
 }
 
 // prompt puts messages to an agent. Call cleanup when it is done with them.
-func (d *dingo) prompt(c *chat, t *talk, jobs []*job) (prompt string, cleanup func()) {
+func (d *dingo) prompt(c *work.Chat, t *work.Talk, jobs []*job) (prompt string, cleanup func()) {
 	var texts, files []string
 	var cleanups []func()
 	for _, j := range jobs {
-		texts = append(texts, fmt.Sprintf("Message %d from %s:\n\n%s", t.hear(j.Msg), j.name, j.text))
+		texts = append(texts, fmt.Sprintf("Message %d from %s:\n\n%s", t.Hear(j.Msg), j.name, j.text))
 		paths, done := d.attachments(c, j.Msg)
 		files, cleanups = append(files, paths...), append(cleanups, done)
 	}

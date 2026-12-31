@@ -1,4 +1,4 @@
-package dingo
+package texts
 
 import (
 	"html"
@@ -30,14 +30,14 @@ func TestRender(t *testing.T) {
 		"<script>":                       {"<script>", "&lt;script&gt;"},
 		"":                               {"", ""},
 	} {
-		if plain, markup := render(in); plain != want[0] || markup != want[1] {
+		if plain, markup := Render(in); plain != want[0] || markup != want[1] {
 			t.Errorf("%q:\n got %q, %q\nwant %q, %q", in, plain, markup, want[0], want[1])
 		}
 	}
 }
 
 func TestSplitAnswer(t *testing.T) {
-	for in, want := range map[string][]textPart{
+	for in, want := range map[string][]TextPart{
 		"One":                               {{"One", 0}},
 		"One\n---\nTwo\n\n-----\n":          {{"One", 0}, {"Two", 0}},
 		"REPLY 3\nhey\n---\nREPLY #12: yo":  {{"hey", 3}, {"yo", 12}},
@@ -46,11 +46,11 @@ func TestSplitAnswer(t *testing.T) {
 		"---":                               nil,
 		"1\n---\n2\n---\n3\n---\n4\n---\n5": {{"1", 0}, {"2", 0}, {"3", 0}, {"4", 0}, {"5", 0}},
 	} {
-		if got := splitAnswer(in); !slices.Equal(got, want) {
+		if got := SplitAnswer(in); !slices.Equal(got, want) {
 			t.Errorf("%q: got %v, want %v", in, got, want)
 		}
 	}
-	if got := splitAnswer(strings.Repeat("x\n---\n", 50)); len(got) > maxTexts {
+	if got := SplitAnswer(strings.Repeat("x\n---\n", 50)); len(got) > maxTexts {
 		t.Errorf("%d texts from one answer", len(got))
 	}
 }

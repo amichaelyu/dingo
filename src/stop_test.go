@@ -5,13 +5,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/agents"
 )
 
 func TestStop(t *testing.T) {
 	r := newRig(t)
 	has(t, r.dm(owner, "stop"), "not working on anything")
 	working := make(chan bool)
-	r.work.ask = func(ctx context.Context, _, _, _ string, _ options) (string, string, error) {
+	r.work.Ask = func(ctx context.Context, _, _, _ string, _ agents.Options) (string, string, error) {
 		if _, limited := ctx.Deadline(); limited {
 			t.Error("the request has a time limit")
 		}

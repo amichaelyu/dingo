@@ -1,4 +1,4 @@
-package dingo
+package work
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 )
 
 // waiting is the branch of a repo's latest change that isn't merged yet.
-func (c *chat) waiting(name string) string {
+func (c *Chat) waiting(name string) string {
 	if b := c.Ready[name]; b != "" {
 		return b
 	}
@@ -18,9 +18,9 @@ func (c *chat) waiting(name string) string {
 }
 
 // mergeNote tells the agent what there is to merge.
-func (c *chat) mergeNote() string {
+func (c *Chat) mergeNote() string {
 	var list []string
-	for _, name := range slices.Sorted(maps.Keys(c.repos)) {
+	for _, name := range slices.Sorted(maps.Keys(c.Repos)) {
 		if b := c.waiting(name); b != "" {
 			list = append(list, name)
 		}
@@ -33,8 +33,8 @@ func (c *chat) mergeNote() string {
 
 // merge puts a repo's waiting change on its main branch. It returns a line for
 // the reply, and whether it is there now.
-func (w *worker) merge(ctx context.Context, c *chat, name string) (note string, ok bool, err error) {
-	branch, base := c.waiting(name), c.repos[name].Base
+func (w *Worker) merge(ctx context.Context, c *Chat, name string) (note string, ok bool, err error) {
+	branch, base := c.waiting(name), c.Repos[name].Base
 	if branch == "" {
 		return "There's no change waiting to be merged.", false, nil
 	}
@@ -55,7 +55,7 @@ func (w *worker) merge(ctx context.Context, c *chat, name string) (note string, 
 		if _, err := w.git(ctx, c, name, "checkout", "-q", "-f", "--detach", "origin/"+base); err != nil {
 			return "", false, err
 		}
-		if _, err := w.git(ctx, c, name, "merge", "-q", "--no-ff", "--no-verify", w.sign(ctx), "-m", c.credit("Merge "+branch), "origin/"+branch); err != nil {
+		if _, err := w.git(ctx, c, name, "merge", "-q", "--no-ff", "--no-verify", w.Sign(ctx), "-m", c.credit("Merge "+branch), "origin/"+branch); err != nil {
 			log.Printf("merging: %v", err)
 			w.git(ctx, c, name, "merge", "--abort")
 			delete(c.Heads, name) // the next request starts from the live version

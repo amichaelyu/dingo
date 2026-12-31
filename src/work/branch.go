@@ -1,4 +1,4 @@
-package dingo
+package work
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/util"
 )
 
 // Preview addresses are made of the branch name, and some hosts cut that off
@@ -46,7 +48,7 @@ func branchName(summary string) string {
 
 // freeBranch is a branch name for a change that nothing uses yet. A preview
 // can outlive its branch, and would pass for the new one.
-func (w *worker) freeBranch(ctx context.Context, c *chat, name, summary string) (string, error) {
+func (w *Worker) freeBranch(ctx context.Context, c *Chat, name, summary string) (string, error) {
 	if _, err := w.git(ctx, c, name, "fetch", "-q", "--prune", "--no-recurse-submodules", "origin"); err != nil {
 		return "", err
 	}
@@ -62,17 +64,17 @@ func (w *worker) freeBranch(ctx context.Context, c *chat, name, summary string) 
 		if err != nil {
 			return "", err
 		}
-		link := c.repos[name].Preview
-		if used == "" && (link == "" || w.up == nil || !w.up(ctx, strings.ReplaceAll(link, "{branch}", branch))) {
+		link := c.Repos[name].Preview
+		if used == "" && (link == "" || w.Up == nil || !w.Up(ctx, strings.ReplaceAll(link, "{branch}", branch))) {
 			return branch, nil
 		}
 	}
 	return "change-" + time.Now().Format("0102-150405"), nil
 }
 
-// sign is the option that makes git sign a commit, if this user's own git
+// Sign is the option that makes git sign a commit, if this user's own git
 // settings say to sign with an SSH key and that key can be used without asking.
-func (w *worker) sign(ctx context.Context) string {
+func (w *Worker) Sign(ctx context.Context) string {
 	const no = "--no-gpg-sign"
 	setting := func(kind, key string) string {
 		out, _ := exec.CommandContext(ctx, "git", "config", "--global", "--type="+kind, key).Output()
@@ -88,7 +90,7 @@ func (w *worker) sign(ctx context.Context) string {
 	try.Stdin = strings.NewReader("test")
 	try.Env = append(os.Environ(), "SSH_ASKPASS=/usr/bin/false", "SSH_ASKPASS_REQUIRE=force")
 	if out, err := try.CombinedOutput(); err != nil {
-		log.Printf("not signing, the key can't be used: %v: %s", err, short(strings.TrimSpace(string(out)), 200))
+		log.Printf("not signing, the key can't be used: %v: %s", err, util.Short(strings.TrimSpace(string(out)), 200))
 		return no
 	}
 	return "-S" + key
@@ -96,21 +98,11 @@ func (w *worker) sign(ctx context.Context) string {
 
 const sshKeygen = "/usr/bin/ssh-keygen"
 
-// requester is how commits name whoever asked. It is "" for an owner, whose
-// commits they are, and for people without a name: phone numbers and addresses
-// stay out of repos.
-func (d *dingo) requester(handle string) string {
-	if d.owners[handleKey(handle)] {
-		return ""
-	}
-	return d.people.called(handle)
-}
-
 // credit adds who asked to a commit message, as every commit is made and
 // signed as the owner.
-func (c *chat) credit(message string) string {
-	if c.by == "" {
+func (c *Chat) credit(message string) string {
+	if c.By == "" {
 		return message
 	}
-	return message + "\n\nRequested-by: " + c.by
+	return message + "\n\nRequested-by: " + c.By
 }

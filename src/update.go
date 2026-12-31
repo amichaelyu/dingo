@@ -19,6 +19,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/amichaelyu/dingo/src/util"
+	"github.com/amichaelyu/dingo/src/work"
 )
 
 // In the owner's own chat, the agent can end an answer with a line that has Dingo
@@ -67,14 +70,15 @@ type updating struct {
 }
 
 func updatePath(data string) string { return filepath.Join(data, "update.json") }
-func readyPath(data string) string  { return filepath.Join(data, "ready") }
+
+func readyPath(data string) string { return filepath.Join(data, "ready") }
 
 func saveUpdate(data string, u updating) error {
 	b, err := json.Marshal(u)
 	if err != nil {
 		return err
 	}
-	return writeFile(updatePath(data), b)
+	return util.WriteFile(updatePath(data), b)
 }
 
 func loadUpdate(data string) (u updating, err error) {
@@ -88,7 +92,7 @@ func loadUpdate(data string) (u updating, err error) {
 // output runs a program and returns what it printed. An error has the end of it.
 func output(ctx context.Context, dir, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, gitEnv(), 10*time.Second
+	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, work.GitEnv(), 10*time.Second
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil {
@@ -113,7 +117,7 @@ func (d *dingo) update(j *job) {
 	if err != nil {
 		log.Printf("updating: %v", err)
 		j.Failed = true
-		note = "Crikey, I couldn't update, so I'm still on the version I had. " + short(err.Error(), 700)
+		note = "Crikey, I couldn't update, so I'm still on the version I had. " + util.Short(err.Error(), 700)
 	}
 	if note != "" {
 		d.answer(j, note)
@@ -141,7 +145,7 @@ func (d *dingo) prepareUpdate(ctx context.Context, j *job) (string, error) {
 	}
 
 	src := filepath.Join(d.data, "source")
-	if !exists(filepath.Join(src, ".git")) {
+	if !util.Exists(filepath.Join(src, ".git")) {
 		if _, err := output(ctx, d.data, "git", "clone", "-q", d.source(), src); err != nil {
 			return "", err
 		}
@@ -305,7 +309,7 @@ func readyPid(data string) int {
 
 // updated tells the owner how an update went, once the helper knows.
 func (d *dingo) updated() {
-	if err := writeFile(readyPath(d.data), []byte(strconv.Itoa(os.Getpid()))); err != nil {
+	if err := util.WriteFile(readyPath(d.data), []byte(strconv.Itoa(os.Getpid()))); err != nil {
 		log.Printf("saving that I'm ready: %v", err)
 	}
 	for range 240 {

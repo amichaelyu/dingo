@@ -1,4 +1,4 @@
-package dingo
+package agents
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 
 // claudeModel finds the model that wrote most of an answer. Claude Code uses
 // smaller ones on the side.
-func claudeModel(out []byte, _ options, _ string) (model string) {
+func claudeModel(out []byte, _ Options, _ string) (model string) {
 	var res struct {
 		Usage map[string]struct {
 			Output int `json:"outputTokens"`
@@ -29,12 +29,12 @@ func claudeModel(out []byte, _ options, _ string) (model string) {
 }
 
 // claudeEffort finds the effort in the conversation's file: Claude Code doesn't print it.
-func claudeEffort(o options, id string) string {
-	if id == "" || o.home == "" {
+func claudeEffort(o Options, id string) string {
+	if id == "" || o.Home == "" {
 		return ""
 	}
 	for _, projects := range []string{"projects", ".claude/projects"} { // its own login, or Michael's
-		files, _ := filepath.Glob(filepath.Join(o.home, projects, "*", id+".jsonl"))
+		files, _ := filepath.Glob(filepath.Join(o.Home, projects, "*", id+".jsonl"))
 		for _, f := range files {
 			b, err := os.ReadFile(f)
 			if err != nil {
@@ -58,17 +58,17 @@ var (
 	codexEffortField = regexp.MustCompile(`"effort":"([^"]+)"`)
 )
 
-func codexModel(_ []byte, o options, id string) string { return codexTurn(o, id, codexModelField) }
+func codexModel(_ []byte, o Options, id string) string { return codexTurn(o, id, codexModelField) }
 
-func codexEffort(o options, id string) string { return codexTurn(o, id, codexEffortField) }
+func codexEffort(o Options, id string) string { return codexTurn(o, id, codexEffortField) }
 
 // codexTurn finds a setting of the last turn in the conversation's file: Codex
 // doesn't print them.
-func codexTurn(o options, id string, field *regexp.Regexp) (value string) {
-	if id == "" || o.home == "" {
+func codexTurn(o Options, id string, field *regexp.Regexp) (value string) {
+	if id == "" || o.Home == "" {
 		return ""
 	}
-	files, _ := filepath.Glob(filepath.Join(o.home, strings.ReplaceAll(agents["codex"].talks[0], "{id}", id)))
+	files, _ := filepath.Glob(filepath.Join(o.Home, strings.ReplaceAll(All["codex"].Talks[0], "{id}", id)))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -88,10 +88,10 @@ func codexTurn(o options, id string, field *regexp.Regexp) (value string) {
 
 var claudeID = regexp.MustCompile(`^(?:[a-z.]+\.)?claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[\w+\])?$`)
 
-// signature is how an answer is signed: "Claude Opus 5.6, medium effort",
+// Signature is how an answer is signed: "Claude Opus 5.6, medium effort",
 // "Codex (gpt-6.2-sol), high effort", or without what isn't known.
-func signature(a *agent, model, effort string) string {
-	by := a.name
+func Signature(a *Agent, model, effort string) string {
+	by := a.Name
 	if m := claudeID.FindStringSubmatch(model); m != nil {
 		version := m[2]
 		if m[3] != "" {
