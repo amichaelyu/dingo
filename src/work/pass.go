@@ -107,6 +107,11 @@ func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agen
 		defer cancel()
 		go w.keepPass(ctx, o.Home)
 	}
+	if o.Agent.Cmd == "agy" && !o.Full {
+		if err := w.giveAgyLogin(o.Home); err != nil {
+			return "", "", err
+		}
+	}
 	return agents.Ask(ctx, dir, prompt, resume, o)
 }
 
@@ -124,4 +129,26 @@ func (w *Worker) keepPass(ctx context.Context, home string) {
 			}
 		}
 	}
+}
+
+// giveAgyLogin puts this Mac's Antigravity login in home, unless a newer one is
+// there: without the Keychain it looks for it under another name.
+func (w *Worker) giveAgyLogin(home string) error {
+	from := filepath.Join(w.Home, agents.AgyFolder, "antigravity-oauth-token-unified")
+	to := filepath.Join(home, agents.AgyFolder, "antigravity-oauth-token")
+	ours, err := os.Stat(from)
+	if err != nil {
+		return agents.Error{Text: "Antigravity isn't signed in on this Mac"}
+	}
+	if theirs, err := os.Stat(to); err == nil && !theirs.ModTime().Before(ours.ModTime()) {
+		return nil
+	}
+	login, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return err
+	}
+	return util.WriteFile(to, login)
 }

@@ -12,14 +12,11 @@ import (
 	"time"
 
 	"dingo/src/agents"
-	"dingo/src/util"
 )
 
 // Everything runs on the owner's subscriptions, with the logins of this Mac.
-// Antigravity's is in the Keychain, which the sandbox can't open, so chats
-// without full access have a second one in data/logins/agy. Claude's is too, but
-// Dingo passes that on, see pass.go. The owner signs in by texting "login" and an
-// agent.
+// The sandbox can't use Claude's and Antigravity's where they are, so Dingo passes
+// them on, see work/pass.go. The owner signs in by texting "login" and an agent.
 
 // pending is a sign-in that is waiting for the owner.
 type pending struct {
@@ -61,9 +58,6 @@ func (d *dingo) signIn(j *job, a *agents.Agent) {
 		err = errors.New("still not signed in")
 	}
 	reply := "You're in. 🐾 " + a.Name + " is ready to go."
-	if a.Cmd == "agy" {
-		reply += " That's for groups and other people. Our own chat uses the login on the Mac itself."
-	}
 	if err != nil {
 		log.Printf("signing in to %s: %v", a.Name, err)
 		reply = "Crikey, signing in to " + a.Name + " didn't work. Text \"login " + a.Cmd + "\" to have another go."
@@ -104,15 +98,8 @@ func (d *dingo) loginCommand(ctx context.Context, a *agents.Agent, args []string
 		return nil, nil, err
 	}
 	cleanup = func() { os.RemoveAll(work) }
-	if a.Cmd == "agy" {
-		if cmd, err = agents.Sandboxed(ctx, a, d.work.AgentHome(a.Cmd, false), work, work, args...); err != nil {
-			cleanup()
-			return nil, nil, err
-		}
-	} else {
-		cmd = exec.CommandContext(ctx, a.Cmd, args...)
-		cmd.Dir = work
-	}
+	cmd = exec.CommandContext(ctx, a.Cmd, args...)
+	cmd.Dir = work
 	cmd.WaitDelay = 5 * time.Second
 	return cmd, cleanup, nil
 }
@@ -171,9 +158,6 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 }
 
 func (d *dingo) signedIn(ctx context.Context, a *agents.Agent) bool {
-	if a.Cmd == "agy" && !util.Exists(d.work.AgentHome(a.Cmd, false)) {
-		return false
-	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd, cleanup, err := d.loginCommand(ctx, a, a.Status)

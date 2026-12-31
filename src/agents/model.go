@@ -86,6 +86,49 @@ func codexTurn(o Options, id string, field *regexp.Regexp) (value string) {
 	return value
 }
 
+var (
+	agyModelField = regexp.MustCompile(`"model":"([^"]+)"`)
+	agyModelName  = regexp.MustCompile(`^(gemini-.+)-(none|low|medium|high|xhigh|max)$`)
+)
+
+// agyTurn finds the model of the last answer, which has the effort in its name:
+// gemini-4-hydrogen-high.
+func agyTurn(o Options, id string) (model, effort string) {
+	if id == "" || o.Home == "" {
+		return "", ""
+	}
+	b, err := os.ReadFile(filepath.Join(o.Home, AgyFolder, "brain", id, ".system_generated", "logs", "transcript.jsonl"))
+	if err != nil {
+		return "", ""
+	}
+	for _, line := range slices.Backward(bytes.Split(b, []byte("\n"))) {
+		if !bytes.Contains(line, []byte(`"source":"MODEL"`)) {
+			continue
+		}
+		if m := agyModelField.FindSubmatch(line); m != nil {
+			model = string(m[1])
+			break
+		}
+	}
+	if m := agyModelName.FindStringSubmatch(model); m != nil {
+		return m[1], m[2]
+	}
+	return model, ""
+}
+
+func agyModel(_ []byte, o Options, id string) string {
+	model, _ := agyTurn(o, id)
+	return model
+}
+
+func agyEffort(o Options, id string) string {
+	_, effort := agyTurn(o, id)
+	return effort
+}
+
+// AgyFolder is where Antigravity keeps its files, in the home folder.
+const AgyFolder = ".gemini/antigravity-cli"
+
 var claudeID = regexp.MustCompile(`^(?:[a-z.]+\.)?claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[\w+\])?$`)
 
 // Signature is how an answer is signed: "Claude Opus 5.6, medium effort",
@@ -98,6 +141,10 @@ func Signature(a *Agent, model, effort string) string {
 			version += "." + m[3]
 		}
 		by += " " + strings.ToUpper(m[1][:1]) + m[1][1:] + " " + version
+	} else if strings.HasPrefix(model, "gemini-") {
+		for _, word := range strings.Split(model, "-") {
+			by += " " + strings.ToUpper(word[:min(1, len(word))]) + word[min(1, len(word)):]
+		}
 	} else if model != "" {
 		by += " (" + model + ")"
 	}

@@ -54,3 +54,9 @@ func TestSplitAnswer(t *testing.T) {
 		t.Errorf("%d texts from one answer", len(got))
 	}
 }
+
+func TestLinksToFilesHere(t *testing.T) {
+	if got, _ := Render("Changed [page.md](file:///private/x/page.md)."); got != "Changed page.md." {
+		t.Errorf("got %q", got)
+	}
+}

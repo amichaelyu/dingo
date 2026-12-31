@@ -41,9 +41,11 @@ func SplitAnswer(answer string) (parts []TextPart) {
 }
 
 var (
-	fence   = regexp.MustCompile("(?m)^[ \t]*```[^\n]*\n?")
-	heading = regexp.MustCompile(`^#{1,6}[ \t]+(.+?)[ \t]*#*$`)
-	bullet  = regexp.MustCompile(`^([ \t]*)[-*+][ \t]+`)
+	// Agents may link to files here, which are no use on a phone.
+	fileLink = regexp.MustCompile(`\[([^\]\n]+)\]\(file:[^\s)]*\)`)
+	fence    = regexp.MustCompile("(?m)^[ \t]*```[^\n]*\n?")
+	heading  = regexp.MustCompile(`^#{1,6}[ \t]+(.+?)[ \t]*#*$`)
+	bullet   = regexp.MustCompile(`^([ \t]*)[-*+][ \t]+`)
 	// In this order: code, links, addresses (which may hold * and _), then styles.
 	inline = regexp.MustCompile("`([^`\n]+)`" +
 		`|\[([^\]\n]+)\]\((https?://[^\s)]+)\)` +
@@ -61,7 +63,7 @@ func wordAt(s string, i int) bool {
 // Render turns simple Markdown into plain text, and the same text as HTML.
 func Render(markdown string) (plain, markup string) {
 	var p, h strings.Builder
-	for i, line := range strings.Split(fence.ReplaceAllString(markdown, ""), "\n") {
+	for i, line := range strings.Split(fileLink.ReplaceAllString(fence.ReplaceAllString(markdown, ""), "$1"), "\n") {
 		if i > 0 {
 			p.WriteString("\n")
 			h.WriteString("<br>")

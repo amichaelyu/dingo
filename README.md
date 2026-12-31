@@ -1,9 +1,9 @@
 # Dingo
 
-An assistant you text. It runs Claude Code, Codex or Antigravity on GitHub repos
-and answers with the result, and with a preview link if it changed something.
+Your coding agent, your setup. You text, your group chat texts. Auto push and deploy. Full computer tool access and proper sandboxing for group chats. No more weird dependency errors from cloud envs or missing tools. It's your setup, it's gonna work. It runs Claude Code, Codex or Antigravity on GitHub repos.
 
 It works on any messaging platform that has a [connector](docs/connectors.md).
+If you're curious about a free, high performance iMessage connector reach out: hello@yumichael.com
 
 ## Setup
 
@@ -52,10 +52,25 @@ agents: `claude`, `codex`, `agy`.
   `login codex` signs in. `allow <number> <name>`, `remove <number>` and `list`
   manage who may ask, `name <number> <name>` only says what to call someone; `auth owner/name` gives a group its own repo.
 
-## Safety
+## Sandboxing
 
-Agents never stop to ask for permission. Outside the direct messages of someone
-with full access, a macOS sandbox sets the limits instead: the chat's folder, a
-temporary folder of its own, and the public internet. `src/agents/sandbox.sb` has the rules
-for Claude and Antigravity. Codex applies the same ones in its own sandbox, see
-`codexAsk` in `src/agents/agents.go`. Dingo does the git work itself, outside.
+Agents never stop to ask for permission. Instead, macOS limits what they and the
+commands they run can do:
+
+| | In the sandbox |
+|---|---|
+| Files | Only the chat's own folder and a temporary one, plus system files and Homebrew programs to read |
+| Internet | Public sites, through a proxy inside Dingo |
+| Local network, VPNs and this Mac's own services | Blocked |
+| Keychain, home folder and other chats | Blocked |
+| Git and GitHub | Dingo does these itself, and only for the chat's repos |
+
+- **Direct messages from `full_access` have no sandbox.** An agent there can do
+  anything you can, so only list yourself.
+- **Codex uses its own sandbox**, set to the same limits, because some ChatGPT
+  workspaces require it.
+- **It isn't a guarantee.** A malicious page or package could still get an agent to
+  send out the files of that chat, so keep secrets out of its repos.
+
+The rules are in `src/agents/sandbox.sb`, and Codex's in `codexAsk` in
+`src/agents/agents.go`.

@@ -71,6 +71,7 @@ var All = map[string]*Agent{
 
 func init() { // they refer to agents themselves
 	All["codex"].model, All["codex"].effort = codexModel, codexEffort
+	All["agy"].model, All["agy"].effort = agyModel, agyEffort
 }
 
 // Named finds the agent a word in a text names.
@@ -115,17 +116,21 @@ func codexAsk(prompt, resume string, o Options) ([]string, string) {
 		args = append(args, "-c", `sandbox_mode="workspace-write"`, "-c", "sandbox_workspace_write.network_access=true")
 	} else {
 		files := `":minimal"="read",":workspace_roots"={"."="write"},"/private/tmp"="deny",` + quote(o.Tmp) + `="write"`
-		for _, p := range []string{"bin", "Caskroom/codex", "Cellar", "opt", "lib"} {
+		for _, p := range []string{"bin", "Caskroom/codex", "Cellar", "opt", "lib", "etc/ca-certificates"} {
 			files += "," + quote("/opt/homebrew/"+p) + `="read"`
 		}
 		args = append(args, "--ignore-user-config", "--ignore-rules", "-c", `default_permissions="dingo"`,
-			"-c", "permissions.dingo.filesystem={"+files+"}", "-c", "permissions.dingo.network={enabled=false}")
+			"-c", "permissions.dingo.filesystem={"+files+"}", "-c", "permissions.dingo.network="+codexNetwork)
 	}
 	if resume != "" {
 		args = append(args, resume)
 	}
 	return append(args, "-"), prompt
 }
+
+// codexNetwork has Codex send its commands' traffic through its own proxy, which
+// refuses private addresses like ours does.
+const codexNetwork = `{enabled=true,mode="full",domains={"*"="allow"},allow_local_binding=false}`
 
 func agyAsk(prompt, resume string, o Options) ([]string, string) {
 	args := []string{"--no-server", "--dangerously-skip-permissions", "--disable-slash-commands", "--output-format", "json"}
@@ -248,17 +253,23 @@ func Sandboxed(ctx context.Context, a *Agent, home, work, tmp string, args ...st
 	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", append(append(full, cli), args...)...)
 	cmd.Dir = work
 	url := "http://127.0.0.1:" + proxy
-	cache := filepath.Join(work, ".cache") // kept between requests
-	userHome := tmp                        // programs expect one they can use
+	userHome := tmp // programs expect one they can use
 	if a.Cmd == "agy" {
 		userHome = home // it has no other setting for where its login goes
 	}
 	cmd.Env = append(plainEnv(userHome, tmp), "CLAUDE_CONFIG_DIR="+home, "CLAUDE_CODE_TMPDIR="+tmp, "DISABLE_AUTOUPDATER=1",
-		"BUN_INSTALL_CACHE_DIR="+cache+"/bun", "npm_config_cache="+cache+"/npm", "npm_config_userconfig=/dev/null",
-		"UV_CACHE_DIR="+cache+"/uv", "UV_PYTHON_INSTALL_DIR="+cache+"/python", "UV_NO_CONFIG=1", "XDG_CONFIG_HOME="+filepath.Join(tmp, "config"),
 		"HTTPS_PROXY="+url, "HTTP_PROXY="+url, "https_proxy="+url, "http_proxy="+url, "NODE_USE_ENV_PROXY=1", "SSL_CERT_FILE="+certs(),
 		"AGY_CLI_DISABLE_AUTO_UPDATE=true", "ASTRO_TELEMETRY_DISABLED=1")
+	cmd.Env = append(cmd.Env, caches(work, tmp)...)
 	return cmd, nil
+}
+
+// caches has package managers keep what they download in the chat's folder, for
+// the next request, and leave the user's own settings alone.
+func caches(work, tmp string) []string {
+	cache := filepath.Join(work, ".cache")
+	return []string{"BUN_INSTALL_CACHE_DIR=" + cache + "/bun", "npm_config_cache=" + cache + "/npm", "npm_config_userconfig=/dev/null",
+		"UV_CACHE_DIR=" + cache + "/uv", "UV_PYTHON_INSTALL_DIR=" + cache + "/python", "UV_NO_CONFIG=1", "XDG_CONFIG_HOME=" + filepath.Join(tmp, "config")}
 }
 
 // plainEnv leaves out Dingo's own environment, which may hold keys.
@@ -313,7 +324,7 @@ func Ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 			if err != nil {
 				return "", "", err
 			}
-			cmd.Env = plainEnv(home, o.Tmp)
+			cmd.Env = append(plainEnv(home, o.Tmp), caches(dir, o.Tmp)...)
 		}
 	}
 	cmd.WaitDelay = 10 * time.Second

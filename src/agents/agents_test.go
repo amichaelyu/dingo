@@ -46,7 +46,7 @@ func TestAgentsNeverAskForPermission(t *testing.T) {
 	// In its own sandbox, Codex gets the limits that ours sets.
 	args, _ := All["codex"].Ask("x", "", o)
 	all := strings.Join(args, " ")
-	for _, s := range []string{`"/private/tmp"="deny"`, `"/private/tmp/dingo/x"="write"`, "network={enabled=false}", "--ignore-user-config"} {
+	for _, s := range []string{`"/private/tmp"="deny"`, `"/private/tmp/dingo/x"="write"`, "allow_local_binding=false", "--ignore-user-config"} {
 		has(t, all, s)
 	}
 	if strings.Contains(all, "bypass") {

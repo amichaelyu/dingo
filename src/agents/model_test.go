@@ -18,6 +18,7 @@ func TestSignature(t *testing.T) {
 		{claude, "something-else", "Claude (something-else)"},
 		{codex, "gpt-6.2-sol", "Codex (gpt-6.2-sol)"},
 		{All["agy"], "", "Antigravity"},
+		{All["agy"], "gemini-4-hydrogen", "Antigravity Gemini 4 Hydrogen"},
 	} {
 		if got := Signature(x.a, x.model, ""); got != x.want {
 			t.Errorf("%q: got %q, want %q", x.model, got, x.want)
