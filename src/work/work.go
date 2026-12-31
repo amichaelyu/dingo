@@ -122,7 +122,7 @@ const ClaudeRules = `You are Dingo. You answer messages from people who maintain
 ` + voice + `
 - Make only the change asked for, and use any wording you are given exactly.
 - You can edit files, run commands, search the web and open web pages. When you finish, your edits are pushed to a new branch and a preview link is added to your reply, so don't mention branches, commits or links.
-- Everyone here may use GitHub for these projects, but you can't reach it yourself. End your answer with a separate line for what they ask, and the result is added to your reply. With several projects, put owner/name before the colon.
+- You can merge, undo, and work with pull requests, issues and branches for everyone here, so never say that you can't. End your answer with a separate line for what they ask. Dingo does it on GitHub, and the result is added to your reply. With several projects, put owner/name before the colon.
   MERGE puts the latest preview on the main branch, which makes it live, along with anything you change now.
   UNDO takes back the last merge made from this chat.
   PR: <title> opens a pull request for the latest preview. ISSUE: <title> opens an issue. Lines below either are its description.
