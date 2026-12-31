@@ -1,19 +1,21 @@
-# Signing in to websites: design draft
+# Signing in and filling in forms: design draft
 
 Status: investigation, December 2026. Nothing here is built.
 
 Goal: Dingo can use websites as its owner, with logins from Bitwarden, and no cloud
-model ever gets a password. A local model helps when autofill can't find the fields.
+model ever gets a password. The same goes for personal details in forms, such as an
+address or social security number (SSN). A local model helps when autofill can't find the fields.
 
 ## Recommendation
 
 Add a small program, the **broker**, that owns both the browser and the vault. Claude
 asks it to sign in to a site. The broker fetches the login, fills it in and answers
 "signed in" or why not. No model gets the password, the local one included: it only
-says which field is which, and ordinary code types the value.
+says which field is which, and ordinary code types the value. Personal details work the
+same way: Claude says "put the SSN in this field" and never sees the number.
 
 ```
-owner's text -> Dingo -> Claude --- open, read, click, sign_in ---> broker -> browser
+owner's text -> Dingo -> Claude --- open, click, sign_in, fill ---> broker -> browser
                   ^                                                  |  |
                   +------ "Sign in to example.com?" approval --------+  +-> bw (vault)
                                                                      +----> Ollama (which field?)
@@ -86,6 +88,41 @@ is for pages where those don't help. No login was used.
 
 After that the browser profile stays signed in, so most tasks need no password at all.
 
+## How personal details get filled in
+
+They live in Bitwarden as an **Identity** item, which has fields for the name, address,
+email, phone, SSN, passport and licence number. Anything else, such as a date of
+birth, goes in a hidden custom field. The owner enters them in Bitwarden, never by text:
+texts to Dingo reach the cloud model and its saved conversations.
+
+What differs from a password: an identity has no saved address, so nothing in the vault
+says which site may have it. The owner's approval is the only check, and has to be exact.
+
+1. Claude reads the empty form and calls `fill` with names, not values:
+   `{"e4": "address.street", "e9": "ssn"}`. The names it may use are a fixed list.
+2. Code checks each pair: HTTPS, the field is visible, and its label fits the kind of
+   detail. If that is unclear, the local model gives a second opinion. If they disagree, ask.
+3. Dingo texts the owner the real domain and every detail asked for: "example.com wants
+   your **SSN** and address. OK?" This comes before typing, because a page can read a
+   field as soon as it is filled, before anything is submitted.
+4. The broker types the values. Code handles split boxes, state menus and date formats.
+5. Submitting the form is a separate approval.
+
+| Kind | Examples | Approval |
+|---|---|---|
+| Ordinary | name, address, email, phone | Can be remembered per site |
+| Secret | SSN, passport, licence, date of birth, card, bank account | Every time, never remembered. Dingo asks for each by name |
+
+Forms often show details again, on a review page or in an account. So from the first
+fill, `read` replaces every known value with its name, `[ssn]` or `[address.street]`, also
+when it is written with other spacing or dashes, or only the last four digits of an SSN.
+On a page that had a secret detail filled in, screenshots are off until the owner's task ends.
+This catches known values, not everything a site may show: documents and pictures can
+still hold them. For a page like that, stop and hand over to the owner.
+
+Keep the SSN in a second collection that the broker opens only for an approved request, or
+leave it out until there is a form that needs it.
+
 ## Keeping it from Claude
 
 In the owner's chat Claude has full access to the owner's account on the Mac. A broker
@@ -94,7 +131,7 @@ read its memory, files or session key if a web page tricked it into trying.
 
 So the broker should run as **its own macOS user**, holding the vault session, browser
 profile and logs. Dingo reaches it through a socket that offers only a few commands: `open`,
-`read`, `click`, `type`, `sign_in`. There is no JavaScript, cookie, network or DevTools access.
+`read`, `click`, `type`, `sign_in`, `fill`. There is no JavaScript, cookie, network or DevTools access.
 This only holds while agents can't use `sudo` without a password.
 
 Further limits:
@@ -103,7 +140,7 @@ Further limits:
   organization allows two users and two collections. Leave out the main email, banks
   and Bitwarden itself: they can reset everything else.
 - Only the owner's direct chat. Group agents never get the socket.
-- `sign_in` in the log with time, site and outcome, never values.
+- `sign_in` and `fill` in the log with time, site, names of the details and outcome, never values.
 - Signed-in pages can carry hostile text. Buying, sending, deleting and changing account
   settings need their own approval.
 
@@ -132,8 +169,11 @@ agents identify themselves, is for registered operators, so it doesn't help one 
 1. Broker with Chrome and `open`, `read`, `click`, `type`, under its own user. No vault.
    The owner signs in by hand. This may already cover most needs.
 2. `sign_in` with `bw`, the rules and approval by text, on two or three low-risk sites.
-3. The local model as fallback. First measure it on the pages where the rules failed.
-4. Look at `aac` again once it is stable.
+3. `fill` with ordinary details, and the masking in `read`.
+4. The local model as fallback. First measure it on the pages where the rules failed, and
+   on address and SSN forms, which it hasn't been tried on.
+5. Secret details, once masking has held up on real forms.
+6. Look at `aac` again once it is stable.
 
 ## Open questions
 
@@ -142,6 +182,8 @@ agents identify themselves, is for registered operators, so it doesn't help one 
   broker user's Keychain? The first is safer, the second works unattended.
 - A window needs the broker's user to be logged in on the Mac. Does fast user switching
   keep Chrome working in the background? To be tested in step 1.
+- Which forms need the SSN? If it is one or two a year, typing it by hand is safer than
+  storing it where a program can reach it.
 - Go has no official Playwright, so the broker would be a small TypeScript program.
 
 ## Sources
