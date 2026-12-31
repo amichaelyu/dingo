@@ -25,9 +25,9 @@ export async function bitwarden(bw: string, password: string): Promise<Vault> {
   const get = async <T>(...args: string[]) => JSON.parse(await call(args, { BW_SESSION: session })) as T
   const sync = () => call(["sync"], { BW_SESSION: session }).catch(() => console.error("syncing the vault failed, using what is here"))
   await sync()
-  setInterval(sync, 30 * 60_000).unref()
   return {
     async logins(origin) {
+      await sync() // the owner may have just added or changed it
       const items = await get<Item[]>("list", "items", "--url", origin)
       return items.filter(i => i.login?.password && i.login.uris?.some(u => originOf(u.uri.includes("://") ? u.uri : `https://${u.uri}`) === origin))
         .map(i => ({ id: i.id, name: i.name }))
@@ -37,6 +37,7 @@ export async function bitwarden(bw: string, password: string): Promise<Vault> {
       return { username: login?.username ?? "", password: login?.password ?? "" }
     },
     async details() {
+      await sync()
       const items = await get<Item[]>("list", "items")
       const people = items.filter(i => i.type === 4), cards = items.filter(i => i.type === 3)
       if (people.length > 1 || cards.length > 1) throw new Error("the vault has more than one identity or card, and Dingo should only see one of each")
