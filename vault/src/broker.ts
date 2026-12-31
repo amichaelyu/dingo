@@ -38,6 +38,7 @@ export class Broker {
   #last: Promise<unknown> = Promise.resolve()
 
   #opening = false
+  #gone = new AbortController().signal // of the command that is running
 
   constructor(private p: Parts) {
     p.browser.on("page", page => {
@@ -47,9 +48,13 @@ export class Broker {
     })
   }
 
-  /** Runs one command at a time. */
-  run(command: string, args: string[]): Promise<string> {
-    const mine = this.#last.then(() => this.#run(command, args))
+  /** Runs one command at a time. "gone" tells that whoever asked for it is. */
+  run(command: string, args: string[], gone: AbortSignal): Promise<string> {
+    const mine = this.#last.then(() => {
+      if (gone.aborted) throw new Refusal("Stopped.")
+      this.#gone = gone
+      return this.#run(command, args)
+    })
     this.#last = mine.catch(() => {})
     return mine
   }
@@ -155,7 +160,7 @@ export class Broker {
     this.p.log({ command: "audit", origin, verdict: v.verdict })
     if (v.verdict === "bad") throw new Refusal(`The address check says no: ${clean(v.reason, 200)} Nothing was filled in. Tell the owner.`)
     const note = v.verdict === "fine" ? `Address check: looks genuine. ${v.reason}` : `⚠️ Address check: not sure. ${v.reason}`
-    const yes = await this.p.owner.approve(`${origin}\n\n${question}\n\n${note}`)
+    const yes = await this.p.owner.approve(`${origin}\n\n${question}\n\n${note}`, this.#gone)
     this.p.log({ command: "approval", origin, what, yes })
     if (!yes) throw new Refusal("The owner said no, or didn't answer within 5 minutes. Nothing was filled in. Don't ask again unless they tell you to.")
     if (originOf(t.page.url()) !== origin) throw new Refusal("The page went to another site in the meantime, so nothing was filled in.")
@@ -205,7 +210,7 @@ export class Broker {
 
     const code = codeField(await this.#look(t))
     if (code && originOf(code.origin) === originOf(t.page.url())) {
-      const said = await this.p.owner.ask(`${origin} wants a sign-in code. Send it here within 5 minutes.`)
+      const said = await this.p.owner.ask(`${origin} wants a sign-in code. Send it here within 5 minutes.`, this.#gone)
       if (!said) return this.#signedIn(origin, "It wants a sign-in code, and the owner didn't send one in time.")
       await act(code.handle.fill(said.replace(/\s/g, ""), { timeout: 10_000 }))
       await this.#press(t, undefined, code)
@@ -311,7 +316,7 @@ export class Broker {
     if (!button) throw new Refusal("No button was found for sending this form. The owner can do it in the browser window.")
     if (await humanCheck(t.page)) await this.#handOver(t)
     const before = list.filter(c => c.kind === "field" || c.kind === "menu").map(c => c.name + c.label).join()
-    const yes = await this.p.owner.approve(`${origin}\n\nSend this form by pressing "${button.label || button.name}"?${t.filled.size ? `\nIt has: ${[...t.filled].join(", ")}` : ""}`)
+    const yes = await this.p.owner.approve(`${origin}\n\nSend this form by pressing "${button.label || button.name}"?${t.filled.size ? `\nIt has: ${[...t.filled].join(", ")}` : ""}`, this.#gone)
     this.p.log({ command: "send", origin, what: [...t.filled], yes })
     if (!yes) throw new Refusal("The owner said no, or didn't answer within 5 minutes. The form wasn't sent.")
     if (originOf(t.page.url()) !== origin) throw new Refusal("The page went to another site in the meantime, so nothing was pressed.")

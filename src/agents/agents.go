@@ -108,11 +108,20 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 
 // webTools is Claude's setting for the tools of vault/, or empty if that isn't installed.
 func webTools() string {
+	root := Vault()
+	if root == "" {
+		return ""
+	}
+	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"web": map[string]any{"command": filepath.Join(root, "bin/dingo-web"), "args": []string{"mcp"}}}})
+	return string(b)
+}
+
+// Vault is the folder that vault/setup.sh installed into, or empty.
+func Vault() string {
 	home, _ := os.UserHomeDir()
 	for _, root := range []string{"/Library/DingoVault", filepath.Join(home, "Library/Application Support/DingoVault")} {
-		if p := filepath.Join(root, "bin/dingo-web"); util.Exists(p) {
-			b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"web": map[string]any{"command": p, "args": []string{"mcp"}}}})
-			return string(b)
+		if util.Exists(filepath.Join(root, "bin/dingo-web")) {
+			return root
 		}
 	}
 	return ""

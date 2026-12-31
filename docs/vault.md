@@ -19,13 +19,14 @@ same way: Claude says "put the SSN in this field" and never sees the number.
 ```
 owner's text -> Dingo -> Claude --- open, click, sign_in, fill ---> broker -> browser
                                                                      |  |
-owner's phone <--- "Sign in to example.com?", on its own channel ----+  +-> bw (vault)
+owner's phone <--- "Sign in to example.com?", texted by Dingo --------+  +-> bw (vault)
                                                                      +----> Ollama (which field?)
 ```
 
 ## What was built
 
-- Approvals and sign-in codes go through a Telegram bot. Nothing is remembered: every
+- Approvals and sign-in codes are texts from Dingo, over its iMessage connection. Dingo's code
+  catches the answers, so no agent sees them. Nothing is remembered: every
   sign-in, fill and send is approved, ordinary details too.
 - The second Claude checks each address first. "Bad" stops it, anything else is shown
   with the approval.
@@ -166,13 +167,16 @@ This only holds if Claude can't change what the broker runs:
 
 ### Approval
 
-It can't go through Dingo. Claude runs as the same user, so it could answer the broker
-itself, replace Dingo's program or leave a made-up message from the owner in Dingo's queue.
-Ordinary texts also reach Claude, second-factor codes included.
+The questions go out through Dingo's iMessage connection, which the owner chose over a second
+app. Dingo's code catches the answers before any agent sees them, second-factor codes included.
+An answer counts only if it was sent after the question, in the owner's direct chat, and each
+one works once, for one origin and list of details, for 5 minutes.
 
-So the broker has a channel of its own to the owner's phone, for example a bot in another
-messaging app whose token only the broker's user can read. Each approval works once,
-expires, and covers one origin, page and list of details.
+The weak spot: Claude runs as the same user as Dingo, so if a page tricked it, it could answer
+the broker itself. That stays true when the broker has its own user. What still holds then is
+that values can't be read from the vault, that a login only goes to its saved address, and the
+address check. If that isn't enough, the broker needs a messaging login that only its own user
+can read, for example its own copy of imconnect. That hasn't been tried.
 
 ### A second Claude as a checker
 

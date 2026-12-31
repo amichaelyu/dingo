@@ -84,6 +84,8 @@ type dingo struct {
 	asked    map[string]askedBy   // by chat, until the next message there
 	refused  map[string]time.Time // by chat, when Dingo last told someone they aren't approved
 	login    *pending             // sign-in under way
+	direct   connect.Room         // see askHere
+	question *question            // of the vault, waiting for an answer
 	unsent   []*job
 	retrying bool
 	st       state
@@ -176,6 +178,7 @@ func run(root, data string, known *people.People) error {
 	log.Printf("ready, %d repo(s)", len(d.cfg.Repos))
 
 	d.spawn(d.updated)
+	go d.askForVault()
 	go func() {
 		d.resume()
 		for in := range d.inbox {
@@ -285,8 +288,16 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		name = sender
 	}
 	var code *pending
+	var asked *question
+	var answer string
 	shown := text
-	if !group && owner {
+	if full {
+		d.askHere(msg)
+		if asked, answer = d.vaultAnswer(msg, text); asked != nil && asked.Kind == "ask" {
+			shown = "(a code for the vault)"
+		}
+	}
+	if !group && owner && asked == nil {
 		if code = d.signInCode(text); code != nil {
 			shown = "(a sign-in code)"
 		}
@@ -343,6 +354,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.mark(j, markSeen)
 	}
 	switch {
+	case asked != nil:
+		d.finish(j) // a code shouldn't stay on disk
+		asked.answer(answer)
 	case code != nil:
 		d.finish(j) // the sign-in replies, and the code shouldn't stay on disk
 		if _, err := io.WriteString(code.stdin, text+"\n"); err != nil {

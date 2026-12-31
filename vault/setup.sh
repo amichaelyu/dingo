@@ -88,7 +88,6 @@ fi
 cat <<NEXT
 
   "$root/bin/bw" login               with Dingo's own Bitwarden account
-  "$root/bin/dingo-web" setup        connects the Telegram bot for approvals
 NEXT
 if [ "$owner" = root ]; then
 	cat <<NEXT

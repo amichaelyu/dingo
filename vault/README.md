@@ -10,7 +10,9 @@ SSN. The reasons behind it are in [docs/vault.md](../docs/vault.md).
   says the site is fake, nothing goes in. Otherwise its opinion goes into the approval.
 - **The broker** (`src/broker.ts`) holds the browser and the vault, and types the values.
 - **A local model** finds fields that the rules in `src/fields.ts` can't. It gets no values.
-- **The owner** approves every sign-in, fill and send, in Telegram.
+- **The owner** approves every sign-in, fill and send by text. Dingo sends the
+  broker's questions over iMessage and passes on a YES or NO, or a sign-in code, itself
+  (`src/vault.go`). No agent sees them.
 
 Once something secret is filled in, Claude sees nothing of that tab until it is closed.
 
@@ -31,7 +33,8 @@ After a restart, type the vault's master password when it asks. To update it, ru
 
 Dingo's Claude has full access to the owner's account. If a page tricked it, it could get at
 a broker in the same account in other ways than the tools. Before real passwords, cards or
-an SSN go in, give the broker its own macOS user:
+an SSN go in, give the broker its own macOS user. Approvals still go through Dingo, so a tricked
+Claude could then fake a yes, but not read what is in the vault:
 
 1. In System Settings, add a **Standard** user named `dingovault`, and log in as it once.
 2. Remove the first one: `launchctl bootout gui/$(id -u)/com.dingo.vault`, then its folder
