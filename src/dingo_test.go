@@ -87,6 +87,8 @@ func (f *fakePlatform) id() string {
 
 func (f *fakePlatform) Typing(connect.Room) error { return nil }
 
+func (f *fakePlatform) Read(connect.Room, json.RawMessage) error { return nil }
+
 func (f *fakePlatform) Fetch(_ json.RawMessage, path string) error {
 	return os.WriteFile(path, []byte("photo"), 0o600)
 }

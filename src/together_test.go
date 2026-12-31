@@ -51,8 +51,11 @@ func TestTextsInARowAreOneRequest(t *testing.T) {
 	for _, s := range []string{"Message 1 from Alex:\n\nwhat's the password", "Message 2 from Alex:\n\nfor the preview", "Message 3", "1.png"} {
 		has(t, r.calls[0].prompt, s)
 	}
-	for _, m := range []connect.Message{a, b, c} {
-		if got := r.marksOn(m); !slices.Equal(got, []string{markSeen, markDone}) {
+	if got := r.marksOn(a); !slices.Equal(got, []string{markSeen, markDone}) {
+		t.Fatalf("the first got %v", got)
+	}
+	for _, m := range []connect.Message{b, c} {
+		if got := r.marksOn(m); len(got) != 0 {
 			t.Fatalf("%q got %v", m.Text, got)
 		}
 	}

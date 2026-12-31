@@ -312,6 +312,13 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			return false
 		}
 		log.Printf("%s (group=%t, %s after sending): %q", name, group, time.Since(sent).Round(100*time.Millisecond), shown)
+		if msg.Self != nil { // every message, also those without a reaction
+			d.spawn(func() {
+				if err := d.client.Read(msg.Chat, msg.Self); err != nil {
+					log.Printf("marking a message as read: %v", err)
+				}
+			})
+		}
 	}
 
 	if !fresh { // it may be delivered again too
@@ -320,7 +327,6 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.mu.Unlock()
 	}
 
-	d.mark(j, markSeen)
 	bare := text
 	if msg.Mention != "" {
 		bare = strings.Replace(bare, msg.Mention, " ", 1)
@@ -332,6 +338,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	var named *agents.Agent
 	if len(f) > 1 {
 		named = agents.Named(f[0])
+	}
+	if named != nil || !d.follows(key, msg) {
+		d.mark(j, markSeen)
 	}
 	switch {
 	case code != nil:

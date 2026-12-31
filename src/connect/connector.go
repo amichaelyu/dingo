@@ -73,6 +73,8 @@ type Platform interface {
 	Reactions() bool
 	// React puts an emoji on a message, instead of any Dingo put there before.
 	React(to Room, self json.RawMessage, emoji string) error
+	// Read tells the sender that their message was read.
+	Read(to Room, self json.RawMessage) error
 	Fetch(ref json.RawMessage, path string) error
 }
 
@@ -266,6 +268,14 @@ func (c *connector) Reactions() bool { return c.Can("reactions") }
 
 func (c *connector) React(to Room, self json.RawMessage, emoji string) error {
 	_, err := c.call(request{Type: "react", Chat: &to, Self: self, Emoji: emoji}, time.Minute)
+	return err
+}
+
+func (c *connector) Read(to Room, self json.RawMessage) error {
+	if !c.Can("receipts") {
+		return nil
+	}
+	_, err := c.call(request{Type: "read", Chat: &to, Self: self}, time.Minute)
 	return err
 }
 

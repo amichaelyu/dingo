@@ -53,8 +53,27 @@ func (d *dingo) start(l *lane, j *job) bool {
 	l.busy = !j.taken
 	if l.busy {
 		l.now = j
+		if j.marked == nil { // it looked like part of an earlier request, but wasn't taken in
+			d.mark(j, markSeen)
+		}
 	}
 	return l.busy
+}
+
+// follows reports whether a text seems to carry on from one that Dingo hasn't
+// answered yet, as takeIn will find out. Only the first of a chain gets a reaction.
+func (d *dingo) follows(key string, msg connect.Message) bool {
+	l := d.lane(key)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	jobs := slices.Clone(l.pending)
+	if l.busy && l.now != nil {
+		jobs = append(append(jobs, l.now), l.now.with...)
+	}
+	return slices.ContainsFunc(jobs, func(j *job) bool {
+		return j.epoch == l.epoch && people.HandleKey(j.Msg.Sender) == people.HandleKey(msg.Sender) &&
+			(!msg.InThread || j.Msg.Thread == msg.Thread) && time.Duration(msg.Sent-j.Msg.Sent)*time.Millisecond < d.together
+	})
 }
 
 // addsOn reports whether a text in a group without a tag carries on from what its

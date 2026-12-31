@@ -364,7 +364,10 @@ func (d *dingo) finish(j *job) {
 	if j.Failed {
 		mark = markFailed
 	}
-	for _, m := range append([]*job{j}, j.with...) {
-		d.mark(m, mark)
+	d.mark(j, mark)
+	for _, m := range j.with { // only the first of a chain has a reaction, see follows
+		if m.marked != nil {
+			d.mark(m, mark)
+		}
 	}
 }

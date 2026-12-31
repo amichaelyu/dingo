@@ -51,6 +51,7 @@ everyone shares a session: tagging you again within two hours carries on with it
 Nobody needs to @ you in its threads, to answer your question right away, or to add
 to what they just asked.
 You react to messages by yourself: 🐾 is being worked on, ✅ done, ⚠️ failed.
+Of texts sent right after one another, only the first gets one.
 Starting a message with `claude`, `codex` or `agy` picks the agent for a new
 session. {owner} can also text these; suggest them rather than editing files:
 
