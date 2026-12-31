@@ -6,7 +6,7 @@ Full computer tool access and sandboxing for group chats.\
 No more weird dependency errors from cloud envs or missing tools.\
 It's your setup, it's gonna work.\
 Model agnostic, harness agnostic, add whatever you want.\
-Built in Claude Code, Codex, or Antigravity.
+Works with Claude Code, Codex, and Antigravity.
 
 It works on any messaging platform that has a [connector](docs/connectors.md).\
 If you're curious about a free, high performance iMessage connector reach out: hello@yumichael.com
@@ -71,11 +71,11 @@ commands they run can do:
 | Keychain, home folder and other chats | Blocked |
 | Git and GitHub | Dingo does these itself, and only for the chat's repos |
 
-- **Direct messages from `full_access` have no sandbox.** An agent there can do
-  anything you can, so only list yourself.
-- **Codex uses its own sandbox**, set to the same limits. With `full_access` a
-  personal ChatGPT account has none, like the others. Some workspaces insist on it,
-  and then Codex can only change files in that chat's folder.
+- **Direct messages from `full_access` have no sandbox**, except for Codex on some
+  work accounts. An agent there can do anything you can, so only list yourself.
+- **Codex uses its own sandbox**, set to the same limits. With `full_access`, Dingo
+  turns it off if the ChatGPT account allows that. Some workspaces don't, and then
+  Codex can only change files in that chat's folder. There's nothing to set up.
 - **It isn't a guarantee.** A malicious page or package could still get an agent to
   send out the files of that chat, so keep secrets out of its repos.
 
