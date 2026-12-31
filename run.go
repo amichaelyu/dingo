@@ -57,15 +57,17 @@ type dingo struct {
 	client platform
 	inbox  chan incoming
 
-	limit   int64         // bytes of disk Dingo may use
-	keep    time.Duration // how long an unused session stays
-	logPath string
-	waits   []time.Duration // between attempts to resend replies; the last repeats
-	pause   time.Duration   // between quick attempts
-	giveUp  time.Duration   // see answerWithin
-	quiet   time.Duration   // see quietFor
-	slots   chan bool       // limits requests running at once
-	wg      sync.WaitGroup  // work in progress
+	limit    int64         // bytes of disk Dingo may use
+	keep     time.Duration // how long an unused session stays
+	logPath  string
+	waits    []time.Duration // between attempts to resend replies; the last repeats
+	pause    time.Duration   // between quick attempts
+	giveUp   time.Duration   // see answerWithin
+	quiet    time.Duration   // see quietFor
+	settles  time.Duration   // see settleFor
+	together time.Duration   // see sameGo
+	slots    chan bool       // limits requests running at once
+	wg       sync.WaitGroup  // work in progress
 
 	placing  sync.Mutex // held while a chat's folder is chosen or renamed
 	mu       sync.Mutex // guards the rest
@@ -96,7 +98,7 @@ func writeFile(path string, b []byte) error {
 func run(root, data string, people *people) error {
 	d := &dingo{people: people, data: data, inbox: make(chan incoming, 256),
 		waits: []time.Duration{3 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour},
-		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}, asked: map[string]question{}, refused: map[string]time.Time{}, quiet: quietFor}
+		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}, asked: map[string]question{}, refused: map[string]time.Time{}, quiet: quietFor, settles: settleFor, together: sameGo}
 	b, err := os.ReadFile(filepath.Join(root, "config.yaml"))
 	if err != nil {
 		return err
@@ -137,7 +139,7 @@ func run(root, data string, people *people) error {
 		defaults[key] = r
 	}
 	d.work = &worker{ws: filepath.Join(root, "ws"), chats: filepath.Join(root, "chats"), gitDirs: filepath.Join(data, "git"), defaults: defaults,
-		remote: "git@github.com:", preview: waitForPreview}
+		remote: "git@github.com:", gh: runGH, preview: waitForPreview}
 	d.work.ask = d.work.askHere
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -342,6 +344,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			d.answer(j, "Sorry mate, only Michael can change that. 🐾 You can start a message with claude, codex or agy to pick one for a session.")
 		})
 	case about == "use":
+		d.cut(key)
 		d.enqueue(key, func(c *chat) {
 			if err := d.place(c, msg.Chat, name); err != nil {
 				log.Printf("chat folder: %v", err)
@@ -353,6 +356,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	case about != "" && group:
 		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
 	case about == "default":
+		d.cut(key)
 		d.enqueue(key, func(c *chat) {
 			c.Latest = ""
 			d.answer(j, d.setDefault(chosen))
@@ -360,6 +364,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	case about == "login":
 		d.spawn(func() { d.signIn(j, chosen) })
 	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
+		d.cut(key)
 		d.enqueue(key, func(c *chat) { d.answer(j, d.startOver(key, c, group, sender)) })
 	case strings.EqualFold(bare, "ping"):
 		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
@@ -380,14 +385,17 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.spawn(func() { d.answer(j, d.command(verb, handle, who)) })
 	default:
 		l := d.lane(key)
-		d.mu.Lock()
-		waiting := l.busy
-		l.waiting++
-		d.mu.Unlock()
+		j.asking = asking{named: named, name: name, text: text, full: full}
+		waiting := d.wait(l, j)
 		if waiting && fresh && !d.client.Reactions() {
 			d.spawn(func() { d.tell(j, "🐾 Got it. I'll start on that once I've finished the last one.") })
 		}
-		d.enqueue(key, func(c *chat) { d.request(j, c, full, named, name, text) })
+		d.enqueue(key, func(c *chat) {
+			if d.start(l, j) {
+				defer d.stop(l)
+				d.request(l, j, c)
+			}
+		})
 	}
 	return true
 }
@@ -557,10 +565,8 @@ func (d *dingo) command(verb, handle, name string) string {
 }
 
 // request has Claude do what a message asks. It runs in the chat's lane.
-func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text string) {
-	key := j.Msg.Chat.ID
-	d.busy(key, true)
-	defer d.busy(key, false)
+func (d *dingo) request(l *lane, j *job, c *chat) {
+	key, full, name := j.Msg.Chat.ID, j.full, j.name
 	if full && j.Runs > 0 { // it may already have done things that shouldn't happen twice
 		d.answer(j, "Crikey, I got cut off partway through that. Check what's done, then tell me to carry on.")
 		return
@@ -585,7 +591,7 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 		c.newBranch()
 	}
 	last := c.Latest
-	session, started := d.pickTalk(c, j, named)
+	session, started := d.pickTalk(c, j, j.named)
 	t := c.Talks[session]
 	who := agents[t.Agent]
 	d.saveJob(j)
@@ -645,12 +651,6 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	if own := d.instructions(c.Dir); own != "" {
 		rules += "\n\nMichael's instructions for this chat. Follow them unless they conflict with the rules above:\n\n" + own
 	}
-	prompt := fmt.Sprintf("Message %d from %s:\n\n%s", t.hear(j.Msg), name, text)
-	files, cleanup := d.attachments(c, j.Msg)
-	defer cleanup()
-	if len(files) > 0 {
-		prompt += "\n\nAttached files (read them; they are not part of any project):\n" + strings.Join(files, "\n")
-	}
 	tmp, err := d.work.tmpDir(c)
 	if err != nil {
 		log.Printf("temporary folder: %v", err)
@@ -660,14 +660,49 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	start := time.Now()
-	reply, previews, err := d.work.do(ctx, c, t, prompt, options{rules: rules, full: full, agent: who,
-		home: d.work.agentHome(who.cmd, full), tmp: tmp, stale: last != "" && last != session})
+	o := options{rules: rules, full: full, agent: who, home: d.work.agentHome(who.cmd, full), tmp: tmp, stale: last != "" && last != session}
+	if d.settles > 0 {
+		time.Sleep(d.settles)
+	}
+	var got result
+	var model string
+	o.used = &model
+	batch := append([]*job{j}, d.takeIn(l, c, j)...)
+	for round := 1; ; round++ {
+		prompt, cleanup := d.prompt(c, t, batch)
+		if round > 1 {
+			prompt = "(This came while you were working on the message before. Your answer to that hasn't been sent, so give one answer to everything now.)\n\n" + prompt
+		}
+		o.may = nil
+		if round == 1 {
+			o.may = t.Offers
+		}
+		for _, m := range batch {
+			o.may = append(slices.Clone(o.may), calledFor(m.text)...)
+		}
+		var next result
+		next, err = d.work.do(ctx, c, t, prompt, o)
+		cleanup()
+		if err != nil {
+			break
+		}
+		got.add(next)
+		o.stale = false
+		if round == maxRounds {
+			break
+		}
+		if batch = d.takeIn(l, c, j); len(batch) == 0 {
+			break
+		}
+	}
+	reply, previews := got.text(), got.links()
 	stopRemark()
 	c.Last, t.Used = time.Now(), time.Now()
 	d.publish(key, c)
 	log.Printf("finished %s's request with %s in %s", name, who.name, time.Since(start).Round(time.Second))
 	if err != nil {
 		log.Printf("request failed: %v", err)
+		held := reply // an answer to the first messages, if it was a later one that failed
 		reply = failed
 		if ctx.Err() == nil {
 			reply = "Crikey, " + who.name + " couldn't do that."
@@ -680,12 +715,15 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 				reply += " If it's signed out, text me \"login " + who.cmd + "\" directly."
 			}
 		}
+		if held != "" {
+			reply = held + "\n---\n" + reply
+		}
 	}
 	if reply == "" {
 		reply = "Done and dusted. 🐾"
 	}
 	if err == nil {
-		j.By = who.name
+		j.By = signature(who, model)
 	}
 	j.Failed = err != nil
 	for _, p := range splitAnswer(reply) {
@@ -699,10 +737,14 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 		}
 	}
 	d.mu.Lock()
-	if more := d.lanes[key].waiting > 0; more && j.Under == nil {
+	if len(l.pending) > 0 && j.Under == nil {
 		j.Under = j.Msg.Reply // they have sent more since, so show which one this is about
 	}
 	d.mu.Unlock()
+	t.Offers = nil
+	if err == nil {
+		t.Offers = offers(reply)
+	}
 	if j.Msg.Chat.Group && err == nil && asks(reply) {
 		d.mu.Lock()
 		d.asked[key] = question{talk: session, to: handleKey(j.Msg.Sender), at: time.Now()}
@@ -714,8 +756,7 @@ func (d *dingo) request(j *job, c *chat, full bool, named *agent, name, text str
 	}
 	// The edit is pushed. If Dingo stops while the preview builds, this is what
 	// gets sent, instead of doing the edit twice.
-	j.Reply = reply + "\n\n🐾 Preview, once it's built: " + strings.Join(previews, "\n")
-	d.saveJob(j)
+	d.settle(j, reply+"\n\n🐾 Preview, once it's built: "+strings.Join(previews, "\n"))
 	d.spawn(func() {
 		for _, url := range previews {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)

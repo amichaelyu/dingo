@@ -25,13 +25,15 @@ const (
 // latest talk. In a group each talk has a thread. Replying to any message of a
 // talk leads back to it.
 type talk struct {
-	Agent string          `json:"agent"`
-	ID    string          `json:"id,omitempty"` // the agent's own id, once it has answered
-	Used  time.Time       `json:"used"`
-	Named bool            `json:"named,omitempty"` // someone picked the agent for this talk
-	By    string          `json:"by,omitempty"`    // who spoke last
-	Under json.RawMessage `json:"under,omitempty"` // its thread, as the connector gave it
-	Heard []heard         `json:"heard,omitempty"` // its latest messages
+	Agent  string          `json:"agent"`
+	ID     string          `json:"id,omitempty"` // the agent's own id, once it has answered
+	Used   time.Time       `json:"used"`
+	Named  bool            `json:"named,omitempty"`  // someone picked the agent for this talk
+	By     string          `json:"by,omitempty"`     // who spoke last
+	Under  json.RawMessage `json:"under,omitempty"`  // its thread, as the connector gave it
+	Heard  []heard         `json:"heard,omitempty"`  // its latest messages
+	Rules  string          `json:"rules,omitempty"`  // which instructions it had last
+	Offers []string        `json:"offers,omitempty"` // orders that the last answer offered, see github.go
 }
 
 // question is one that Dingo asked in a group.

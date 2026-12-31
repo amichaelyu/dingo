@@ -35,6 +35,8 @@ type agent struct {
 	ask func(prompt, resume string, o options) (args []string, stdin string)
 	// answer reads what it printed.
 	answer func(out []byte) (text, id string, err error)
+	// model finds which model answered, or is nil.
+	model func(out []byte, o options, id string) string
 	// talks are patterns for a conversation's files, with {id} replaced. Claude
 	// files them by folder, see talkFiles.
 	talks []string
@@ -50,7 +52,7 @@ const defaultAgent = "claude"
 var agents = map[string]*agent{
 	"claude": {
 		cmd: "claude", name: "Claude", login: []string{"auth", "login", "--claudeai"}, status: []string{"auth", "status"},
-		ask: claudeAsk, answer: claudeAnswer,
+		ask: claudeAsk, answer: claudeAnswer, model: claudeModel,
 	},
 	"codex": {
 		cmd: "codex", name: "Codex", login: []string{"login", "--device-auth"}, status: []string{"login", "status"},
@@ -61,6 +63,8 @@ var agents = map[string]*agent{
 		ask: agyAsk, answer: agyAnswer, talks: []string{".gemini/antigravity-cli/*/{id}*"},
 	},
 }
+
+func init() { agents["codex"].model = codexModel } // it refers to agents itself
 
 // agentNamed finds the agent a word in a text names.
 func agentNamed(s string) *agent {
@@ -76,7 +80,9 @@ func agentNamed(s string) *agent {
 }
 
 func claudeAsk(prompt, resume string, o options) ([]string, string) {
-	args := []string{"-p", "--output-format", "json", "--model", "opus", "--dangerously-skip-permissions", "--append-system-prompt", o.rules}
+	// It would keep the rules a conversation started with, also after an update.
+	args := []string{"-p", "--output-format", "json", "--model", "opus", "--dangerously-skip-permissions",
+		"--system-prompt-snapshot", "off", "--append-system-prompt", o.rules}
 	if !o.full { // nothing in the folder may change how it runs
 		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--disallowed-tools", "AskUserQuestion")
 	}
@@ -330,6 +336,9 @@ func askAgent(ctx context.Context, dir, prompt, resume string, o options) (text,
 			tail = tail[len(tail)-2000:]
 		}
 		return "", id, fmt.Errorf("%s: %w (%v) %s", o.agent.cmd, err, runErr, tail)
+	}
+	if o.used != nil && o.agent.model != nil {
+		*o.used = o.agent.model(out, o, id)
 	}
 	return text, id, nil
 }

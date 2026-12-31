@@ -38,6 +38,7 @@ type job struct {
 
 	Failed bool      `json:"failed,omitempty"` // the reply says that it didn't work
 	marked chan bool // closed once the last reaction is on the message
+	asking
 }
 
 func (d *dingo) jobPath(j *job) string {
@@ -117,8 +118,9 @@ type lane struct {
 	c       *chat
 	queue   []func(*chat) // guarded by dingo.mu, like running
 	running bool
-	busy    bool // with a request, and not just a small chore; guarded by dingo.mu
-	waiting int  // requests that haven't started; guarded by dingo.mu
+	busy    bool   // with a request, and not just a small chore; guarded by dingo.mu, like the rest
+	pending []*job // requests that haven't started
+	epoch   int    // goes up with each command that messages aren't combined across
 }
 
 func (d *dingo) lane(key string) *lane {
@@ -179,9 +181,18 @@ func (d *dingo) publish(key string, c *chat) {
 
 // answer records a job's reply, then sends it.
 func (d *dingo) answer(j *job, text string) {
+	d.settle(j, text)
+	d.deliver(j)
+}
+
+// settle records a job's reply. From here on a restart sends that, so the
+// messages it took in needn't be kept.
+func (d *dingo) settle(j *job, text string) {
 	j.Reply = text
 	d.saveJob(j)
-	d.deliver(j)
+	for _, w := range j.with {
+		d.dropJob(w)
+	}
 }
 
 // fail answers that it didn't work.
@@ -340,19 +351,11 @@ func (d *dingo) mark(j *job, emoji string) {
 // finish is for a job whose reply went out.
 func (d *dingo) finish(j *job) {
 	d.dropJob(j)
+	mark := markDone
 	if j.Failed {
-		d.mark(j, markFailed)
-	} else {
-		d.mark(j, markDone)
+		mark = markFailed
 	}
-}
-
-// busy marks whether a chat's lane is working on a request.
-func (d *dingo) busy(key string, on bool) {
-	l := d.lane(key)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if l.busy = on; on {
-		l.waiting--
+	for _, m := range append([]*job{j}, j.with...) {
+		d.mark(m, mark)
 	}
 }

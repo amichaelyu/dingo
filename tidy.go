@@ -115,7 +115,7 @@ func (d *dingo) forget(key string) bool {
 			return false // its record stays, so this is tried again
 		}
 	}
-	*l.c = chat{ID: l.c.ID, Title: l.c.Title, Dir: l.c.Dir, Used: l.c.Used, Choice: l.c.Choice}
+	*l.c = chat{ID: l.c.ID, Title: l.c.Title, Dir: l.c.Dir, Used: l.c.Used, Choice: l.c.Choice, Ready: l.c.Ready, Landed: l.c.Landed}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.st.Chats[key] = l.c.clone()

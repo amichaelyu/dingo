@@ -202,6 +202,7 @@ func newBareRig(t *testing.T, tmp string, repos map[string]repo) *rig {
 		return answer, "conv-1", nil
 	}
 	r.people.later = r.spawn
+	t.Cleanup(func() { r.wg.Wait() }) // or it still writes while its folder is removed
 	if _, err := r.people.allow(owner, "Michael"); err != nil {
 		t.Fatal(err)
 	}

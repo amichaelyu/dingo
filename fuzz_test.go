@@ -58,6 +58,23 @@ func FuzzSplitAnswer(f *testing.F) {
 	})
 }
 
+func FuzzOrders(f *testing.F) {
+	for _, s := range []string{"ok\nMERGE", "PR: a\nb\n\nc\nCOMMIT: x", "CLOSE a/b #1", "LOOK: x", "ISSUE: a\nISSUE: b", "DELETE BRANCH: ../x"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		text, orders := takeOrders(s)
+		if _, again := takeOrders(text); len(again) > 0 {
+			t.Fatalf("left %+v in %q", again, text)
+		}
+		for _, o := range orders {
+			if o.verb == "" || o.number < 0 || strings.Contains(o.text, "\n") || (o.repo != "" && repoKey(o.repo) != o.repo) {
+				t.Fatalf("order %+v", o)
+			}
+		}
+	})
+}
+
 func FuzzHandles(f *testing.F) {
 	for _, s := range []string{"+1 (555) 000-0002", "5550000002", "Robin@Example.com", "mailto:a@b", "slack:U1", "tel:+44 20 7946 0958", "+", ":", "a:"} {
 		f.Add(s)
@@ -153,17 +170,18 @@ func FuzzConversation(f *testing.F) {
 		r := newBareRig(t, t.TempDir(), nil)
 		r.people.allow(robin, "Robin")
 		r.people.allow(sam, "Sam")
-		type ran struct{ dir, talk, agent string }
+		type ran struct{ chat, talk, agent string }
 		var runs []ran
+		where := "" // folders follow people's names, so go by the chat
 		n := 0
-		r.work.ask = func(_ context.Context, dir, prompt, resume string, o options) (string, string, error) {
+		r.work.ask = func(_ context.Context, _, prompt, resume string, o options) (string, string, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			if resume == "" {
 				n++
 				resume = fmt.Sprint("S", n)
 			}
-			runs = append(runs, ran{dir, resume, o.agent.cmd})
+			runs = append(runs, ran{where, resume, o.agent.cmd})
 			switch {
 			case strings.HasSuffix(prompt, "ask"):
 				return "Which?", resume, nil
@@ -195,6 +213,7 @@ func FuzzConversation(f *testing.F) {
 			past = append(past, m)
 			_, approved := r.people.name(from)
 			before, sent := len(runs), len(r.sent())
+			where = m.Chat.ID
 			r.deliver(m)
 			marks := r.marksOn(m)
 
@@ -267,6 +286,9 @@ func FuzzBurst(f *testing.F) {
 			}
 			return "Done.", "S", nil
 		}
+		if len(moves)%2 == 0 {
+			r.together = sameGo // quick ones are combined
+		}
 		var all []message
 		for _, b := range moves {
 			from, text := []string{owner, robin}[b&1], texts[b>>1&7]
@@ -288,7 +310,7 @@ func FuzzBurst(f *testing.F) {
 				t.Fatalf("%q got reactions %v", m.Text, marks)
 			}
 		}
-		if len(r.sent()) != len(all) || r.jobs() != 0 {
+		if len(r.sent()) > len(all) || (r.together == 0 && len(r.sent()) != len(all)) || r.jobs() != 0 {
 			t.Fatalf("%d messages, %d answers, %d left", len(all), len(r.sent()), r.jobs())
 		}
 	})
