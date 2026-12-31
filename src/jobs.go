@@ -270,11 +270,25 @@ func (d *dingo) sent(j *job) {
 	d.spawn(func() { d.addPreviews(j) })
 }
 
-const (
-	building = "🐾 The preview is building."
-	// iMessage takes edits for 15 minutes.
-	editable = 14 * time.Minute
-)
+// iMessage takes edits for 15 minutes.
+const editable = 14 * time.Minute
+
+// building stands in a reply where addPreviews puts how it went.
+func building(previews []work.Preview) string {
+	live := 0
+	for _, p := range previews {
+		if p.Live {
+			live++
+		}
+	}
+	switch live {
+	case 0:
+		return "🐾 The preview is building."
+	case len(previews):
+		return "🐾 The live site is building."
+	}
+	return "🐾 The live site and the preview are building."
+}
 
 // addPreviews waits for a reply's previews and puts them in it, or in a text of their own if it
 // can't be edited.
@@ -282,7 +296,12 @@ func (d *dingo) addPreviews(j *job) {
 	var lines []string
 	for _, p := range j.Previews {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
-		if d.work.Shows(ctx, p) {
+		shows := d.work.Shows(ctx, p)
+		if p.Live && shows {
+			lines = append(lines, "✅ The live site is up to date.")
+		} else if p.Live {
+			lines = append(lines, "I can't tell if the live site has it yet. Have a look in a few minutes.")
+		} else if shows {
 			lines = append(lines, "🐾 Preview: "+p.URL)
 		} else if p.Updates() {
 			lines = append(lines, "I can't tell if the new version is up yet, so the preview may still show the one before: "+p.URL)
@@ -294,7 +313,7 @@ func (d *dingo) addPreviews(j *job) {
 	found := strings.Join(lines, "\n\n")
 	parts := texts.SplitAnswer(j.Reply)
 	if d.client.Edits() && j.Last != "" && time.Since(j.At) < editable {
-		text := j.sign(strings.Replace(parts[len(parts)-1].Text, building, found, 1))
+		text := j.sign(strings.Replace(parts[len(parts)-1].Text, building(j.Previews), found, 1))
 		plain, markup := texts.Render(text)
 		err := d.client.Edit(j.Last, connect.Outgoing{To: j.Msg.Chat, Text: plain, HTML: markup})
 		if err == nil {

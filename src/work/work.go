@@ -376,14 +376,15 @@ type Preview struct {
 	URL    string `json:"url"`
 	Repo   string `json:"repo"`
 	Commit string `json:"commit,omitempty"` // set if the address showed an earlier change before
+	Live   bool   `json:"live,omitempty"`   // it is the live site, and URL only what its host's addresses have in common
 }
 
 // Result is what came of a request.
 type Result struct {
 	Reply    string
-	notes    map[string]string // repo -> a line for the reply
-	previews map[string]Preview
-	done     []string // repos whose change is live, so its preview doesn't matter
+	notes    map[string]string  // repo -> a line for the reply
+	previews map[string]Preview // by repo, with " live" after it for the live site
+	done     []string           // repos whose change is live, so its preview doesn't matter
 }
 
 func (r *Result) note(repo, line string) {
@@ -510,13 +511,18 @@ func (w *Worker) Do(ctx context.Context, c *Chat, t *Talk, prompt string, o agen
 		case !slices.Contains(o.May, order.verb):
 			note = "Say \"" + strings.ToLower(order.verb) + "\" if you want me to do that."
 		case note == "":
-			var merged bool
-			if note, merged, err = w.carryOut(ctx, c, name, order); err != nil {
+			var live bool
+			if note, live, err = w.carryOut(ctx, c, name, order); err != nil {
 				return res, err
 			}
-			if merged {
+			if live && order.verb == "MERGE" {
 				res.done = append(res.done, name)
 				delete(res.previews, name)
+			}
+			if live {
+				if p := w.live(ctx, c, name); p.URL != "" {
+					res.previews[name+" live"] = p
+				}
 			}
 		}
 		res.note(name, note)

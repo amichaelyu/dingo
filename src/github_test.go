@@ -18,6 +18,9 @@ func hubRig(t *testing.T) (*rig, *[]string) {
 	var asked []string
 	r.work.Gh = func(_ context.Context, args ...string) (string, error) {
 		line := strings.Join(args, " ")
+		if strings.Contains(line, "/check-runs") {
+			return "https://1a2b.example.com https://new-page.example.com", nil
+		}
 		asked = append(asked, line)
 		switch {
 		case strings.Contains(line, "issue list"):

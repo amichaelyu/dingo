@@ -835,7 +835,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	// The edit is pushed. If Dingo stops while the preview builds, it goes on from here instead
 	// of doing the edit twice.
 	j.Previews = previews
-	d.settle(j, reply+"\n\n"+building+question)
+	d.settle(j, reply+"\n\n"+building(previews)+question)
 	d.spawn(func() { d.deliver(j) })
 }
 

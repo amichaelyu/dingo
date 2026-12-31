@@ -748,7 +748,7 @@ func TestAPushedEditIsNotRepeatedAfterARestart(t *testing.T) {
 	}
 	r.work.Preview = func(context.Context, string) bool { panic("Dingo stopped") }
 	r.deliver(r.msg(owner, "change it"))
-	has(t, strings.Join(r.sent(), ""), "Fetched it!\n\n"+building)
+	has(t, strings.Join(r.sent(), ""), "Fetched it!\n\n"+"🐾 The preview is building.")
 	r.work.Preview = func(context.Context, string) bool { return true }
 	r.resume()
 	r.wg.Wait()
@@ -767,7 +767,7 @@ func TestAPushedEditIsNotRepeatedAfterARestart(t *testing.T) {
 	r.dm(owner, "and again")
 	r.out.mu.Lock()
 	defer r.out.mu.Unlock()
-	if got := r.out.sent[len(r.out.sent)-1]; !strings.HasPrefix(got, "Again!\n\n"+building) {
+	if got := r.out.sent[len(r.out.sent)-1]; !strings.HasPrefix(got, "Again!\n\n"+"🐾 The preview is building.") {
 		t.Errorf("without edits it said %q", got)
 	}
 	has(t, strings.Join(r.out.told, "\n"), "🐾 Preview: https://")

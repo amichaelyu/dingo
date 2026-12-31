@@ -150,14 +150,13 @@ func (c *Chat) target(o order) (name, problem string) {
 
 // carryOut does one order and returns a line for the reply. merged is set if
 // it put the waiting change on the main branch.
-func (w *Worker) carryOut(ctx context.Context, c *Chat, name string, o order) (note string, merged bool, err error) {
+func (w *Worker) carryOut(ctx context.Context, c *Chat, name string, o order) (note string, live bool, err error) {
 	r := c.Repos[name]
 	switch o.verb {
 	case "MERGE":
 		return w.merge(ctx, c, name)
 	case "UNDO":
-		note, err = w.undo(ctx, c, name)
-		return note, false, err
+		return w.undo(ctx, c, name)
 	case "PR":
 		branch := c.waiting(name)
 		if branch == "" {
@@ -248,18 +247,18 @@ type landed struct {
 
 // undo takes the last change that was merged from this chat off the main
 // branch again, with a new commit.
-func (w *Worker) undo(ctx context.Context, c *Chat, name string) (string, error) {
+func (w *Worker) undo(ctx context.Context, c *Chat, name string) (note string, ok bool, err error) {
 	base, done := c.Repos[name].Base, c.Landed[name]
 	if len(done) == 0 {
-		return "I haven't merged anything from this chat that I could undo.", nil
+		return "I haven't merged anything from this chat that I could undo.", false, nil
 	}
 	last := done[len(done)-1]
 	for try := 1; ; try++ {
 		if _, err := w.git(ctx, c, name, "fetch", "-q", "--prune", "--no-recurse-submodules", "origin"); err != nil {
-			return "", err
+			return "", false, err
 		}
 		if _, err := w.git(ctx, c, name, "checkout", "-q", "-f", "--detach", "origin/"+base); err != nil {
-			return "", err
+			return "", false, err
 		}
 		_, err := w.git(ctx, c, name, "revert", "--no-commit", "-m", "1", last.Commit)
 		if err == nil {
@@ -269,7 +268,7 @@ func (w *Worker) undo(ctx context.Context, c *Chat, name string) (string, error)
 		if err != nil {
 			log.Printf("undoing: %v", err)
 			w.git(ctx, c, name, "reset", "-q", "--hard")
-			return "I couldn't undo that cleanly: " + base + " has changed since. Tell me what it should be and I'll change it.", nil
+			return "I couldn't undo that cleanly: " + base + " has changed since. Tell me what it should be and I'll change it.", false, nil
 		}
 		_, err = w.git(ctx, c, name, "push", "-q", "--no-verify", "--recurse-submodules=no", "origin", "HEAD:refs/heads/"+base)
 		if err == nil {
@@ -277,13 +276,13 @@ func (w *Worker) undo(ctx context.Context, c *Chat, name string) (string, error)
 		}
 		if try == 2 {
 			log.Printf("undoing: %v", err)
-			return "GitHub didn't let me change " + base + ", so someone needs to undo it there.", nil
+			return "GitHub didn't let me change " + base + ", so someone needs to undo it there.", false, nil
 		}
 	}
 	c.Landed[name] = done[:len(done)-1]
 	delete(c.Heads, name) // the next change starts from the live version
 	log.Printf("undid %s of %s", last.Branch, name)
-	return fmt.Sprintf("✅ Undone. %s is back to how it was before that change.", base), nil
+	return fmt.Sprintf("✅ Undone. %s is back to how it was before that change.", base), true, nil
 }
 
 // RunGH runs GitHub's own program, which is signed in on this Mac.

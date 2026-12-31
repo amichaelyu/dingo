@@ -74,7 +74,7 @@ func (w *Worker) Shows(ctx context.Context, p Preview) bool {
 		if err != nil {
 			log.Printf("looking for the preview of %s: %v", p.Repo, err)
 		} else if strings.Contains(out, p.URL) {
-			return w.Preview(ctx, p.URL)
+			return p.Live || w.Preview(ctx, p.URL)
 		}
 		select {
 		case <-ctx.Done():
@@ -82,6 +82,18 @@ func (w *Worker) Shows(ctx context.Context, p Preview) bool {
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+// live is the live site after its main branch got the commit that is checked out, or empty if
+// nothing says who builds it.
+func (w *Worker) live(ctx context.Context, c *Chat, name string) (p Preview) {
+	_, host, _ := strings.Cut(c.Repos[name].Preview, "{branch}")
+	host, _, _ = strings.Cut(host, "/")
+	commit, err := w.git(ctx, c, name, "rev-parse", "HEAD")
+	if host == "" || err != nil {
+		return p
+	}
+	return Preview{URL: host, Repo: name, Commit: commit, Live: true}
 }
 
 // Updates is whether the preview's address showed an earlier change before.
