@@ -264,8 +264,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	tagged := d.trigger.MatchString(text) || msg.Mention != ""
 	if group && fresh {
 		j.Talk = d.answers(msg, tagged)
+		j.Adds = !tagged && j.Talk == "" && d.addsOn(key, msg)
 	}
-	if group && !tagged && j.Talk == "" && !d.inTalk(key, msg) {
+	if group && !tagged && !j.Adds && j.Talk == "" && !d.inTalk(key, msg) {
 		return false
 	}
 	name, approved := d.people.Name(sender) // the name is looked up below
@@ -366,7 +367,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		d.spawn(func() { d.signIn(j, chosen) })
 	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
 		d.cut(key)
-		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.startOver(key, c, group, sender)) })
+		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.startOver(key, c, group)) })
 	case strings.EqualFold(bare, "memory") || forgetText.MatchString(bare):
 		n := 0
 		if m := forgetText.FindStringSubmatch(bare); m != nil {
@@ -691,14 +692,18 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	}()
 	start := time.Now()
 	o := agents.Options{Rules: d.named(rules), Full: full, Agent: who, Home: d.work.AgentHome(who.Cmd, full), Tmp: tmp, Stale: last != "" && last != session}
-	if d.settles > 0 {
+	for range maxSettles {
 		time.Sleep(d.settles)
+		if d.settles == 0 || len(d.takeIn(l, c, j)) == 0 {
+			break
+		}
 	}
 	var got work.Result
 	var model, effort string
 	o.Used, o.Effort = &model, &effort
 	c.By = d.requester(j.Msg.Sender)
-	batch := append([]*job{j}, d.takeIn(l, c, j)...)
+	d.takeIn(l, c, j)
+	batch := append([]*job{j}, j.with...)
 	for round := 1; ; round++ {
 		prompt, cleanup := d.prompt(c, t, batch)
 		if round > 1 {

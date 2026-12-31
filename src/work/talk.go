@@ -23,19 +23,18 @@ type heard struct {
 // Talk is one session with an agent. A chat's talks share its folder.
 //
 // A direct chat reads as one conversation, so it simply carries on with the
-// latest talk. In a group each talk has a thread. Replying to any message of a
+// latest talk. In a group a talk can have several threads. Replying to any message of a
 // talk leads back to it.
 type Talk struct {
-	Agent  string          `json:"agent"`
-	ID     string          `json:"id,omitempty"` // the agent's own id, once it has answered
-	Used   time.Time       `json:"used"`
-	Named  bool            `json:"named,omitempty"`  // someone picked the agent for this talk
-	By     string          `json:"by,omitempty"`     // who spoke last
-	Under  json.RawMessage `json:"under,omitempty"`  // its thread, as the connector gave it
-	Heard  []heard         `json:"heard,omitempty"`  // its latest messages
-	Rules  string          `json:"rules,omitempty"`  // which instructions it had last
-	Notes  string          `json:"notes,omitempty"`  // which key details it had last, see memory.go
-	Offers []string        `json:"offers,omitempty"` // orders that the last answer offered, see github.go
+	Agent  string    `json:"agent"`
+	ID     string    `json:"id,omitempty"` // the agent's own id, once it has answered
+	Used   time.Time `json:"used"`
+	Named  bool      `json:"named,omitempty"`  // someone picked the agent for this talk
+	By     string    `json:"by,omitempty"`     // who spoke last
+	Heard  []heard   `json:"heard,omitempty"`  // its latest messages
+	Rules  string    `json:"rules,omitempty"`  // which instructions it had last
+	Notes  string    `json:"notes,omitempty"`  // which key details it had last, see memory.go
+	Offers []string  `json:"offers,omitempty"` // orders that the last answer offered, see github.go
 }
 
 // Hear gives a message its number in the talk.

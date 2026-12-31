@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	// Someone who tags Dingo again this soon is still on about the same thing.
-	sameTopic = 30 * time.Minute
+	// A group that tags Dingo again this soon is still on about the same thing.
+	sameTopic = 2 * time.Hour
 	// How long Dingo waits for the answer to a question it asked in a group.
 	answerSoon = 10 * time.Minute
 	// Work that takes longer gets a remark that it is under way.
@@ -55,7 +55,7 @@ func (d *dingo) pickTalk(c *work.Chat, j *job, named *agents.Agent) (key string,
 		key = c.Threads[msg.Thread]
 	}
 	if key == "" && named == nil && !msg.InThread {
-		key = d.current(c, msg.Chat.Group, sender)
+		key = d.current(c, msg.Chat.Group)
 	}
 	if t := c.Talks[key]; t == nil || (named != nil && named.Cmd != t.Agent) {
 		picked := named != nil
@@ -67,9 +67,6 @@ func (d *dingo) pickTalk(c *work.Chat, j *job, named *agents.Agent) (key string,
 			c.Talks = map[string]*work.Talk{}
 		}
 		c.Talks[key] = &work.Talk{Agent: named.Cmd, Named: picked}
-		if msg.Chat.Group || msg.InThread {
-			c.Talks[key].Under = msg.Reply
-		}
 	}
 	if c.Threads == nil {
 		c.Threads = map[string]string{}
@@ -81,17 +78,14 @@ func (d *dingo) pickTalk(c *work.Chat, j *job, named *agents.Agent) (key string,
 		c.Threads[msg.Thread] = key
 	}
 	j.Talk, j.Under = key, nil
-	switch {
-	case msg.InThread:
-		j.Under = msg.Reply
-	case msg.Chat.Group:
-		j.Under = t.Under // also when they spoke outside it, to keep it together
+	if msg.InThread || msg.Chat.Group {
+		j.Under = msg.Reply // where they said it, as a group's talk can have several threads
 	}
 	return key, fresh
 }
 
 // current is the talk that a message outside a thread carries on with.
-func (d *dingo) current(c *work.Chat, group bool, sender string) (key string) {
+func (d *dingo) current(c *work.Chat, group bool) (key string) {
 	ours := func(t *work.Talk) bool { return t.Named || t.Agent == d.agentFor(c).Cmd } // or the owner changed the agent since
 	if !group {
 		if t := c.Talks[c.Latest]; t != nil && ours(t) {
@@ -100,21 +94,19 @@ func (d *dingo) current(c *work.Chat, group bool, sender string) (key string) {
 		return ""
 	}
 	var last time.Time
-	for k, t := range c.Talks {
-		if t.By == sender && ours(t) && time.Since(t.Used) < sameTopic && t.Used.After(last) {
+	for k, t := range c.Talks { // whoever started it: people in a group talk about the same things
+		if t.By != "" && ours(t) && time.Since(t.Used) < sameTopic && t.Used.After(last) {
 			key, last = k, t.Used
 		}
 	}
 	return key
 }
 
-// startOver makes someone's next message start a new talk.
-func (d *dingo) startOver(key string, c *work.Chat, group bool, sender string) string {
+// startOver makes the next message in a chat start a new talk.
+func (d *dingo) startOver(key string, c *work.Chat, group bool) string {
 	if group {
 		for _, t := range c.Talks {
-			if t.By == sender {
-				t.By = ""
-			}
+			t.By = ""
 		}
 	} else {
 		c.Latest = ""

@@ -35,6 +35,7 @@ type job struct {
 	Runs  int             `json:"runs"`
 	Reply string          `json:"reply"` // set once the work is done
 
+	Adds  bool            `json:"adds,omitempty"`  // see addsOn
 	Talk  string          `json:"talk,omitempty"`  // the session it is for
 	By    string          `json:"by,omitempty"`    // the agent whose answer it is
 	Under json.RawMessage `json:"under,omitempty"` // the thread to answer in, as the connector gave it
@@ -125,6 +126,7 @@ type lane struct {
 	queue   []func(*work.Chat) // guarded by dingo.mu, like running
 	running bool
 	busy    bool               // with a request, and not just a small chore; guarded by dingo.mu, like the rest
+	now     *job               // the request it is busy with
 	pending []*job             // requests that haven't started
 	cancel  context.CancelFunc // stops the running request, if there is one
 	epoch   int                // goes up with each command that messages aren't combined across

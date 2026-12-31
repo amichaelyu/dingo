@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"dingo/src/agents"
+	"dingo/src/connect"
 	"dingo/src/people"
 	"dingo/src/work"
 )
@@ -16,9 +17,11 @@ import (
 // if more comes while it works, it holds its answer and gives one for all.
 
 const (
-	settleFor = 1500 * time.Millisecond // how long to wait for more
-	sameGo    = 20 * time.Second        // texts further apart than this stand alone
-	maxRounds = 3                       // of holding an answer, so it does go out
+	settleFor  = 2500 * time.Millisecond // how long to wait for more, after each text
+	maxSettles = 4                       // of those waits, so it does start
+	sameGo     = 2 * time.Minute         // texts further apart than this stand alone
+	noTag      = 20 * time.Second        // and in a group, those without a tag
+	maxRounds  = 3                       // of holding an answer, so it does go out
 )
 
 // asking is what accept found out about a request, for request.
@@ -48,13 +51,35 @@ func (d *dingo) start(l *lane, j *job) bool {
 	defer d.mu.Unlock()
 	l.pending = slices.DeleteFunc(l.pending, func(p *job) bool { return p == j })
 	l.busy = !j.taken
+	if l.busy {
+		l.now = j
+	}
 	return l.busy
+}
+
+// addsOn reports whether a text in a group without a tag carries on from what its
+// sender just asked: Dingo hasn't answered yet, and it came right after.
+func (d *dingo) addsOn(key string, msg connect.Message) bool {
+	if msg.InThread {
+		return false
+	}
+	l := d.lane(key)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	jobs := slices.Clone(l.pending)
+	if l.busy && l.now != nil {
+		jobs = append(append(jobs, l.now), l.now.with...)
+	}
+	return slices.ContainsFunc(jobs, func(j *job) bool {
+		gap := time.Duration(msg.Sent-j.Msg.Sent) * time.Millisecond
+		return people.HandleKey(j.Msg.Sender) == people.HandleKey(msg.Sender) && gap >= 0 && gap < noTag
+	})
 }
 
 func (d *dingo) stop(l *lane) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	l.busy = false
+	l.busy, l.now = false, nil
 }
 
 // cut keeps messages before and after a command like "new" apart.

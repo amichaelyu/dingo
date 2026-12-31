@@ -41,12 +41,14 @@ agents: `claude`, `codex`, `agy`.
 
 ## Use
 
-- `@dingo fix the header` starts a session in a group, with its own thread. Reply
-  there to go on, tag Dingo again within half an hour, or just answer its question.
+- `@dingo fix the header` starts a session in a group, which everyone there shares.
+  Tag Dingo again within two hours to go on, reply in a thread, or just answer its
+  question.
 - A direct chat is one session that carries on. `new` starts over, anywhere.
 - `@dingo merge` puts the latest preview on the main branch. Anyone who may ask for
   changes may do that.
-- Texts sent right after one another count as one request and get one answer.
+- Texts sent right after one another count as one request and get one answer. In a
+  group only the first needs a tag.
 - Dingo notes down key details of each chat for later sessions. `@dingo memory`
   shows them and `@dingo forget 3` removes one.
 - Replying to any message of an older session goes back to it.

@@ -94,22 +94,23 @@ func TestGroupSessions(t *testing.T) {
 	if r.out.thread != thread {
 		t.Fatal("the answer isn't in the message's thread")
 	}
-	r.want("someone else", g(sam, "@dingo footer"), "S2")
-	r.want("tagged again", g(robin, "@dingo bigger"), "S1")
-	if r.out.thread != thread {
-		t.Fatal("the session moved to another thread")
+	r.want("someone else", g(sam, "@dingo footer"), "S1")
+	again := g(robin, "@dingo bigger")
+	r.want("tagged again", again, "S1")
+	if r.out.thread != string(again.Reply) {
+		t.Fatal("the answer isn't where they asked")
 	}
 	r.want("in the thread, by someone else", inThread(first, g(sam, "and red")), "S1")
 	r.want("chatter", g(robin, "lol"), "")
 	r.want("a thread Dingo isn't in", inThread(g(sam, "x"), g(robin, "y")), "")
 	r.deliver(g(robin, "@dingo new"))
-	r.want("after new", g(robin, "@dingo hi"), "S3")
+	r.want("after new", g(robin, "@dingo hi"), "S2")
 	for _, l := range r.lanes {
 		for _, x := range l.c.Talks {
 			x.Used = time.Now().Add(-sameTopic - time.Minute)
 		}
 	}
-	r.want("much later", g(robin, "@dingo hi"), "S4")
+	r.want("much later", g(robin, "@dingo hi"), "S3")
 	r.want("an old thread", inThread(first, g(robin, "still there?")), "S1")
 }
 
