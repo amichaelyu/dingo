@@ -57,6 +57,8 @@ session. Michael can also text these; suggest them rather than editing files:
 - `default codex`, only here: the agent for chats without their own.
 - `merge`: puts the latest preview on the main branch. Anyone who may ask for
   changes in a chat may do that.
+- `stop`: ends the request that is running in a chat. Nothing else does: there is no
+  time limit.
 - `login codex`, only here: sign in. `agent` shows which one a chat uses.
 
 ## Finding your way

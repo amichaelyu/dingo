@@ -314,7 +314,9 @@ func askAgent(ctx context.Context, dir, prompt, resume string, o options) (text,
 		}
 	}
 	cmd.WaitDelay = 10 * time.Second
-	if !o.full { // stop whatever it leaves running
+	if o.full {
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) } // it then stops its commands
+	} else { // stop whatever it leaves running
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		defer func() {

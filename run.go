@@ -383,6 +383,19 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.memoryCommand(c, n))
 		})
+	case strings.EqualFold(bare, "stop"):
+		d.mu.Lock()
+		var cancel context.CancelFunc
+		if l := d.lanes[key]; l != nil {
+			cancel = l.cancel
+		}
+		d.mu.Unlock()
+		if cancel == nil {
+			d.spawn(func() { d.answer(j, "I'm not working on anything here. 🐾") })
+			break
+		}
+		cancel() // the request itself answers
+		d.finish(j)
 	case strings.EqualFold(bare, "ping"):
 		d.spawn(func() { d.answer(j, "G'day! 🐾 I'm up.") })
 	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
@@ -663,10 +676,8 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 	defer close(done)
 
 	mayUpdate := full && d.owners[handleKey(j.Msg.Sender)]
-	limit := 20 * time.Minute
 	rules := claudeRules
 	if full {
-		limit = 2 * time.Hour
 		rules = fullRules(c.repos)
 		if mayUpdate {
 			rules += updateRule
@@ -682,8 +693,17 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 		d.fail(j, failed)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
+	// There is no time limit: "stop" ends a request that takes too long.
+	ctx, cancel := context.WithCancel(context.Background())
+	d.mu.Lock()
+	l.cancel = cancel
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		l.cancel = nil
+		d.mu.Unlock()
+		cancel()
+	}()
 	start := time.Now()
 	o := options{rules: rules, full: full, agent: who, home: d.work.agentHome(who.cmd, full), tmp: tmp, stale: last != "" && last != session}
 	if d.settles > 0 {
@@ -739,13 +759,19 @@ func (d *dingo) request(l *lane, j *job, c *chat) {
 	}
 	stopRemark()
 	c.Last, t.Used = time.Now(), time.Now()
+	j.At = time.Now() // sending the answer is retried for a day from now
 	d.publish(key, c)
 	log.Printf("finished %s's request with %s in %s", name, who.name, time.Since(start).Round(time.Second))
 	if err != nil {
 		log.Printf("request failed: %v", err)
 		held := reply // an answer to the first messages, if it was a later one that failed
 		reply = failed
-		if ctx.Err() == nil {
+		if ctx.Err() != nil {
+			reply = "Stopped. 🐾 Anything I hadn't finished isn't live."
+			if full {
+				reply = "Stopped. 🐾 Some of it may be done already."
+			}
+		} else {
 			reply = "Crikey, " + who.name + " couldn't do that."
 			var said agentError
 			if errors.As(err, &said) {

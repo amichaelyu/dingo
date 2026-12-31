@@ -43,6 +43,7 @@ agents: `claude`, `codex`, `agy`.
 - Replying to any message of an older session goes back to it.
 - 🐾 on a message means Dingo is on it, ✅ that it is done and ⚠️ that it failed.
 - `@dingo codex fix the header` picks the agent for that session.
+- `@dingo stop` ends the request that is running. There is no time limit otherwise.
 - Owners: ask Dingo to update itself, in any words, in a direct message. It installs
   the latest version from `main`.
 - Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -118,9 +119,10 @@ type lane struct {
 	c       *chat
 	queue   []func(*chat) // guarded by dingo.mu, like running
 	running bool
-	busy    bool   // with a request, and not just a small chore; guarded by dingo.mu, like the rest
-	pending []*job // requests that haven't started
-	epoch   int    // goes up with each command that messages aren't combined across
+	busy    bool               // with a request, and not just a small chore; guarded by dingo.mu, like the rest
+	pending []*job             // requests that haven't started
+	cancel  context.CancelFunc // stops the running request, if there is one
+	epoch   int                // goes up with each command that messages aren't combined across
 }
 
 func (d *dingo) lane(key string) *lane {
