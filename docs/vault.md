@@ -16,8 +16,8 @@ same way: Claude says "put the SSN in this field" and never sees the number.
 
 ```
 owner's text -> Dingo -> Claude --- open, click, sign_in, fill ---> broker -> browser
-                  ^                                                  |  |
-                  +------ "Sign in to example.com?" approval --------+  +-> bw (vault)
+                                                                     |  |
+owner's phone <--- "Sign in to example.com?", on its own channel ----+  +-> bw (vault)
                                                                      +----> Ollama (which field?)
 ```
 
@@ -72,8 +72,10 @@ is for pages where those don't help. No login was used.
 1. Claude calls `sign_in(site)`. It can't pass a password or choose a vault item outside
    the allowed list.
 2. The broker checks that the site is allowed. The page and the frame holding the form
-   must both be HTTPS and match the item's saved address. Code decides this, never a model.
-3. Dingo texts the owner to approve, naming the real domain. Approval is per sign-in at first.
+   must both be HTTPS and have exactly the origin on the broker's own site list. Bitwarden's
+   usual match, by base domain, also lets in other subdomains. Code decides this, never a
+   model, and checks again right before typing.
+3. The broker asks the owner to approve, naming the real domain, see "Approval" below.
 4. The broker stops all other browser commands, then finds the fields:
    1. rules: `autocomplete`, `type=password`, skipping `new-password`;
    2. if they are unclear, the local model picks from a numbered list of controls;
@@ -81,7 +83,7 @@ is for pages where those don't help. No login was used.
    4. still unclear: stop and ask the owner.
 5. It fetches that one login, types it, submits, and forgets it. Username-first pages
    repeat step 4 for the password.
-6. For a second factor it asks the owner. Keep those codes out of the vault Dingo can
+6. For a second factor it asks the owner, on the same channel. Keep those codes out of the vault Dingo can
    open, so that one leak isn't enough.
 7. Claude gets the browser back only after the password field is gone or emptied, and is
    told only the outcome. No page values, screenshots or traces are kept from steps 4 to 6.
@@ -102,7 +104,7 @@ says which site may have it. The owner's approval is the only check, and has to 
    `{"e4": "address.street", "e9": "ssn"}`. The names it may use are a fixed list.
 2. Code checks each pair: HTTPS, the field is visible, and its label fits the kind of
    detail. If that is unclear, the local model gives a second opinion. If they disagree, ask.
-3. Dingo texts the owner the real domain and every detail asked for: "example.com wants
+3. The broker asks the owner, with the real domain and every detail: "example.com wants
    your **SSN** and address. OK?" This comes before typing, because a page can read a
    field as soon as it is filled, before anything is submitted.
 4. The broker types the values. Code handles split boxes, state menus and date formats.
@@ -113,15 +115,16 @@ says which site may have it. The owner's approval is the only check, and has to 
 | Ordinary | name, address, email, phone | Can be remembered per site |
 | Secret | SSN, passport, licence, date of birth, card, bank account | Every time, never remembered. Dingo asks for each by name |
 
-Forms often show details again, on a review page or in an account. So from the first
-fill, `read` replaces every known value with its name, `[ssn]` or `[address.street]`, also
-when it is written with other spacing or dashes, or only the last four digits of an SSN.
-On a page that had a secret detail filled in, screenshots are off until the owner's task ends.
-This catches known values, not everything a site may show: documents and pictures can
-still hold them. For a page like that, stop and hand over to the owner.
+Forms often show details again, on a review page or in an account. For ordinary details,
+`read` puts names such as `[address.street]` in their place. That is tidiness, not
+protection: a page can show a value reversed, in pieces or as a picture.
 
-Keep the SSN in a second collection that the broker opens only for an approved request, or
-leave it out until there is a form that needs it.
+After a **secret** detail is filled in, Claude gets no page content at all, only the outcome,
+until the owner has finished and that tab is closed. Masking an SSN would even give it
+away: on a page listing 0000 to 9999, the one that gets masked is its last four digits.
+
+Leave the SSN out of this vault until there is a form that really needs it. A second
+collection doesn't protect it, as unlocking the account most likely opens both.
 
 ## Keeping it from Claude
 
@@ -132,7 +135,30 @@ read its memory, files or session key if a web page tricked it into trying.
 So the broker should run as **its own macOS user**, holding the vault session, browser
 profile and logs. Dingo reaches it through a socket that offers only a few commands: `open`,
 `read`, `click`, `type`, `sign_in`, `fill`. There is no JavaScript, cookie, network or DevTools access.
-This only holds while agents can't use `sudo` without a password.
+This only holds if Claude can't change what the broker runs:
+
+- Homebrew's programs belong to the owner's account, so Claude could replace `bw` or `node`.
+  The broker needs its own copies of its runtime, `bw` and Chrome, owned by root, and
+  Dingo's updater never touches them. The site list stays with the broker too.
+- Agents can't use `sudo` without a password now, but could plant a fake one that records
+  it. A daily account without admin rights avoids that.
+
+### Approval
+
+It can't go through Dingo. Claude runs as the same user, so it could answer the broker
+itself, replace Dingo's program or leave a made-up message from the owner in Dingo's queue.
+Ordinary texts also reach Claude, second-factor codes included.
+
+So the broker has a channel of its own to the owner's phone, for example a bot in another
+messaging app whose token only the broker's user can read. Each approval works once,
+expires, and covers one origin, page and list of details.
+
+### A second Claude as a checker
+
+A separate Claude, given only the address and the names of the details, can warn about
+lookalike names or point out that the official site is elsewhere. It gets no tools that
+reach the broker. Its warning goes into the approval message. It never replaces the
+exact match or the owner's approval, and it can't tell that a real site was hacked.
 
 Further limits:
 
@@ -141,8 +167,9 @@ Further limits:
   and Bitwarden itself: they can reset everything else.
 - Only the owner's direct chat. Group agents never get the socket.
 - `sign_in` and `fill` in the log with time, site, names of the details and outcome, never values.
-- Signed-in pages can carry hostile text. Buying, sending, deleting and changing account
-  settings need their own approval.
+- Signed-in pages can carry hostile text, and the broker only sees clicks, so it can't
+  reliably stop Claude from buying, sending or deleting. Signing in means trusting Claude
+  with that whole account. Leave out sites where that isn't acceptable.
 
 ## Not getting accounts banned
 
@@ -166,22 +193,26 @@ agents identify themselves, is for registered operators, so it doesn't help one 
 
 ## Steps
 
-1. Broker with Chrome and `open`, `read`, `click`, `type`, under its own user. No vault.
-   The owner signs in by hand. This may already cover most needs.
-2. `sign_in` with `bw`, the rules and approval by text, on two or three low-risk sites.
-3. `fill` with ordinary details, and the masking in `read`.
-4. The local model as fallback. First measure it on the pages where the rules failed, and
-   on address and SSN forms, which it hasn't been tried on.
-5. Secret details, once masking has held up on real forms.
-6. Look at `aac` again once it is stable.
+1. The broker's own user and root-owned programs, with Chrome and `open`, `read`, `click`,
+   `type`. No vault. The owner signs in by hand on two or three low-risk sites. This may
+   already cover most needs.
+2. The approval channel, then `sign_in` with `bw` and the rules.
+3. `fill` with ordinary details.
+4. Only if needed: the local model as fallback, tried first on pages where the rules
+   failed and on address forms.
+5. Secret details last, if at all. Until then the owner types them.
+
+Look at `aac` again once it is stable.
 
 ## Open questions
 
 - Which sites come first? That decides whether an API does the job better.
 - Who unlocks the vault after a restart: the owner each time, or a master password in the
   broker user's Keychain? The first is safer, the second works unattended.
-- A window needs the broker's user to be logged in on the Mac. Does fast user switching
-  keep Chrome working in the background? To be tested in step 1.
+- A window needs the broker's user to be logged in on the Mac. With FileVault on there is no
+  automatic login, so someone has to log it in after each restart. Whether Chrome keeps
+  working while another user is on screen is to be tested in step 1.
+- How does the owner get to that window from elsewhere, to sign in by hand? Screen Sharing?
 - Which forms need the SSN? If it is one or two a year, typing it by hand is safer than
   storing it where a program can reach it.
 - Go has no official Playwright, so the broker would be a small TypeScript program.
