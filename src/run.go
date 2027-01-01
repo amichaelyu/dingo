@@ -705,12 +705,12 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	})
 	defer close(done)
 
-	mayUpdate := full && d.owners[people.HandleKey(j.Msg.Sender)]
+	mayChange := full && d.owners[people.HandleKey(j.Msg.Sender)]
 	rules := work.ClaudeRules
 	if full {
 		rules = work.FullRules(c.Repos)
-		if mayUpdate {
-			rules += updateRule
+		if mayChange { // updates and settings
+			rules += updateRule + settingsRule
 		}
 		d.addGuide(c)
 	}
@@ -789,8 +789,16 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	}
 	reply, previews := got.Text(), got.Links()
 	update := false
-	if mayUpdate && err == nil {
-		if reply, update = takeUpdate(reply); update && reply == "" {
+	var later []func(*job)
+	if mayChange && err == nil {
+		reply, update = takeUpdate(reply)
+		var asked []change
+		if reply, asked = takeSettings(reply); asked != nil {
+			var results string
+			results, later = d.changeSettings(key, c, asked)
+			reply = strings.TrimSpace(reply + "\n\n" + results)
+		}
+		if update && reply == "" {
 			reply = "Righto, updating myself. 🐾"
 		}
 	}
@@ -861,8 +869,13 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	if len(previews) == 0 {
 		d.spawn(func() {
 			d.answer(j, reply+question)
-			if update { // how it went is a second answer to the same message
-				d.update(&job{Msg: j.Msg, At: time.Now(), Talk: j.Talk, Under: j.Under})
+			// How these went is another answer to the same message.
+			again := func() *job { return &job{Msg: j.Msg, At: time.Now(), Talk: j.Talk, Under: j.Under} }
+			for _, f := range later {
+				f(again())
+			}
+			if update {
+				d.update(again())
 			}
 		})
 		return

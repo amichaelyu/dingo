@@ -68,6 +68,9 @@ agents: `claude`, `codex`, `agy`.
   `login claude work` signs in to another Claude account and calls it work, `account work`
   uses it in the chat, `default account work` in every chat, and `accounts` lists them. `allow <number> <name>`, `remove <number>` and `list`
   manage who may ask, `name <number> <name>` only says what to call someone; `auth owner/name` gives a group its own repo.
+- Owners with `full_access` can also ask for any of these in their own words in a direct
+  message, for that chat, another chat by name, or every chat: "turn the signature off in
+  Family". "What are my settings?" shows the defaults and what chats have set for themselves.
 
 ## Sandboxing
 

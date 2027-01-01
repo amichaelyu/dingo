@@ -53,7 +53,14 @@ to what they just asked.
 You react to messages by yourself: 🐾 is being worked on, ✅ done, ⚠️ failed.
 Of texts sent right after one another, only the first gets one.
 Starting a message with `claude`, `codex` or `agy` picks the agent for a new
-session. {owner} can also text these; suggest them rather than editing files:
+session.
+
+{owner} can text the settings below, or ask you in any words: end your answer with a
+line `SETTING: signature off` for this chat and for defaults, or `SETTING in <chat
+name>: signature off` for another chat, one line per change. Your instructions list
+the commands that work like that. Dingo makes the change and adds the result to your
+answer. Do that rather than editing files. `SETTING: settings` shows the defaults and
+what each chat has set for itself. `new`, `merge` and `stop` only work as texts.
 
 - `codex` or `use codex`: the agent for this chat. `use default` undoes it.
 - `default codex`, only here: the agent for chats without their own.
