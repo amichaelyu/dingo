@@ -10,9 +10,12 @@ import (
 	"strings"
 )
 
-// claudeModel finds the model that wrote most of an answer. Claude Code uses
-// smaller ones on the side.
-func claudeModel(out []byte, _ Options, _ string) (model string) {
+// claudeModel finds the model that answered, in the conversation's file. What Claude Code prints
+// counts a whole conversation, with the models of other agents in it.
+func claudeModel(out []byte, o Options, id string) (model string) {
+	if model = claudeTurn(o, id).Message.Model; model != "" {
+		return model
+	}
 	var res struct {
 		Usage map[string]struct {
 			Output int `json:"outputTokens"`
@@ -29,9 +32,17 @@ func claudeModel(out []byte, _ Options, _ string) (model string) {
 }
 
 // claudeEffort finds the effort in the conversation's file: Claude Code doesn't print it.
-func claudeEffort(o Options, id string) string {
+func claudeEffort(o Options, id string) string { return claudeTurn(o, id).Effort }
+
+type claudeEntry struct {
+	Type, Effort string
+	Message      struct{ Model string }
+}
+
+// claudeTurn finds the last thing Claude said in a conversation.
+func claudeTurn(o Options, id string) (last claudeEntry) {
 	if id == "" || o.Home == "" {
-		return ""
+		return last
 	}
 	for _, projects := range []string{"projects", ".claude/projects"} { // its own login, or the owner's
 		files, _ := filepath.Glob(filepath.Join(o.Home, projects, "*", id+".jsonl"))
@@ -42,15 +53,15 @@ func claudeEffort(o Options, id string) string {
 			}
 			lines := bytes.Split(b, []byte("\n"))
 			for _, line := range slices.Backward(lines) {
-				var entry struct{ Type, Effort string }
+				var entry claudeEntry
 				if bytes.Contains(line, []byte(`"effort"`)) && json.Unmarshal(line, &entry) == nil &&
 					entry.Type == "assistant" && entry.Effort != "" {
-					return entry.Effort
+					return entry
 				}
 			}
 		}
 	}
-	return ""
+	return last
 }
 
 var (

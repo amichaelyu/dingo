@@ -87,10 +87,16 @@ func Named(s string) *Agent {
 	return nil
 }
 
+// Claude answers as Sonnet, and leaves code to Opus.
+const claudeCoder = `{"coder":{"model":"opus","description":"Writes and changes code. Use it for every coding task.","prompt":"You write and change code for the agent that called you. Read the project's README, its AGENTS.md or CLAUDE.md, and the code around a change first, and follow them. Make only the change asked for, in the style of the project, and use any wording you are given exactly. Run the checks and existing tests that cover it. Don't commit, push or deploy unless you are told to. Finish everything before you answer: nothing may still run in the background. Then say briefly what you changed, what you checked, and what didn't work or is uncertain."}}`
+
+const claudeCoding = `
+- Leave code to the "coder" agent, which runs on a stronger model: writing, changing or debugging it, in any language. Call it with the Agent tool and run_in_background false, and wait for it. It knows nothing of this conversation, so give it the whole task: the folder, what is wanted and why, exact wording, and what the people here or the project's rules don't allow. Check its work before you answer. Do the rest yourself: talking, looking things up, running commands, and edits to plain text such as wording, names or links on a page.`
+
 func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 	// It would keep the rules a conversation started with, also after an update.
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", "opus", "--dangerously-skip-permissions",
-		"--system-prompt-snapshot", "off", "--append-system-prompt", o.Rules}
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", "sonnet", "--agents", claudeCoder, "--dangerously-skip-permissions",
+		"--system-prompt-snapshot", "off", "--append-system-prompt", o.Rules + claudeCoding}
 	if !o.Full { // nothing in the folder may change how it runs
 		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--disallowed-tools", "AskUserQuestion")
 	}

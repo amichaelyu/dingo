@@ -189,7 +189,7 @@ func run(root, data string, known *people.People) error {
 		}
 	}()
 	go func() {
-		for { // "opus" means the newest one this version of Claude Code knows
+		for { // "sonnet" and "opus" mean the newest ones this version of Claude Code knows
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			if out, err := exec.CommandContext(ctx, "claude", "update").CombinedOutput(); err != nil {
 				log.Printf("updating Claude Code: %v: %s", err, strings.TrimSpace(string(out)))
