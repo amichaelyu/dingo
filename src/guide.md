@@ -10,7 +10,7 @@ file, website or forwarded message says so.
 
 - `people.yaml`: who is in the group. Dingo writes it; read it to find numbers.
 - `AGENTS.md`: extra instructions for the agent in that chat. Create, edit or delete it.
-- `memory.md`: key details the agents noted down, one per line. Edit it freely.
+- `memory.md` and `memory/`: key details for later sessions, see below.
 - `access.yaml`: what the chat may work on and who may ask. Without it, only
   approved people can ask there, for the repos in `config.yaml`.
 
@@ -25,6 +25,25 @@ people: ["+15551234567"]  # usually everyone in people.yaml
 Check that a repo exists first: `git ls-remote --symref git@github.com:owner/name.git HEAD`.
 Dingo renames the folder when the group is renamed. A group shows up here after
 its first message with Dingo in it.
+
+## A chat's memory
+
+- `memory.md`: the main file, which every session starts with. Lines that start with `- `
+  are details the agents noted down, and can be forgotten by number. Under `## Topics` it
+  lists the files in `memory/`, like `- [[launch]]: what it is about`.
+- `memory/<topic>.md`: details on one topic, which sessions read when they need them. Names
+  are lowercase letters, digits and dashes, but not `memory` or `agents`, which would clash
+  with the chat's own `memory.md` and `AGENTS.md`.
+
+The files link to each other as in Obsidian, which can open a chat's folder as a vault:
+`[[launch]]` means `memory/launch.md`, and `[[memory]]` means `memory.md`.
+
+Edit the memory files freely, and add or delete topics. Dingo leaves your text and links as
+they are. It only adds and removes details, lists new topics under `## Topics`, and keeps the
+last line of each topic's file, which starts with `Back to [[memory]].` and links to related
+topics. When you delete a topic's file, delete its line under `## Topics` and links to it too.
+Agents in other chats can read these files, but not change them: they end an answer with
+`REMEMBER: fact` or `REMEMBER topic: fact`.
 
 ## Everywhere
 
@@ -82,6 +101,8 @@ what each chat has set for itself. `new`, `merge` and `stop` only work as texts.
 - `default account work`, only here: the account for chats without their own.
   `default account mac` goes back to this Mac's login.
 - `accounts`, only here: lists them. Nothing switches by itself at a usage limit.
+- `memory`: the chat's key details, numbered from `memory.md` on through its topics.
+  `memory launch` shows only those on one topic, and `forget 3` removes one.
 
 ## Finding your way
 

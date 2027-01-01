@@ -137,6 +137,9 @@ func codexAsk(prompt, resume string, o Options) ([]string, string) {
 		for _, p := range []string{"bin", "Caskroom/codex", "Cellar", "opt", "lib", "etc/ca-certificates"} {
 			files += "," + quote("/opt/homebrew/"+p) + `="read"`
 		}
+		if o.Memory != "" {
+			files += "," + quote(o.Memory) + `="read",` + quote(o.Memory+".md") + `="read"`
+		}
 		args = append(args, "--ignore-user-config", "--ignore-rules", "-c", `default_permissions="dingo"`,
 			"-c", "permissions.dingo.filesystem={"+files+"}", "-c", "permissions.dingo.network="+codexNetwork)
 	}
@@ -248,8 +251,9 @@ var sandboxProfile string
 func (a *Agent) ownSandbox() bool { return a.Cmd == "codex" }
 
 // Sandboxed prepares an agent's command for a chat without full access. home holds
-// its login and conversations, work and tmp are the folders it may change.
-func Sandboxed(ctx context.Context, a *Agent, home, work, tmp string, args ...string) (*exec.Cmd, error) {
+// its login and conversations, work and tmp are the folders it may change. memory is
+// one it may read, along with the .md file of that name next to it, or empty.
+func Sandboxed(ctx context.Context, a *Agent, home, work, tmp, memory string, args ...string) (*exec.Cmd, error) {
 	proxy, err := webProxy()
 	if err != nil {
 		return nil, err
@@ -268,6 +272,15 @@ func Sandboxed(ctx context.Context, a *Agent, home, work, tmp string, args ...st
 		}
 		full = append(full, "-D", name+"="+*p)
 	}
+	main := work // which it may read anyway
+	if memory == "" {
+		memory = work
+	} else if memory, err = filepath.EvalSymlinks(memory); err != nil {
+		return nil, err
+	} else {
+		main = memory + ".md"
+	}
+	full = append(full, "-D", "MEMORY="+memory, "-D", "MEMORY_MAIN="+main)
 	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", append(append(full, cli), args...)...)
 	cmd.Dir = work
 	url := "http://127.0.0.1:" + proxy
@@ -344,7 +357,7 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 	args, stdin := o.Agent.Ask(prompt, resume, o)
 	var cmd *exec.Cmd
 	if !o.Full && !o.Agent.ownSandbox() {
-		if cmd, err = Sandboxed(ctx, o.Agent, o.Home, dir, o.Tmp, args...); err != nil {
+		if cmd, err = Sandboxed(ctx, o.Agent, o.Home, dir, o.Tmp, o.Memory, args...); err != nil {
 			return "", "", err
 		}
 	} else {
@@ -519,6 +532,7 @@ type Options struct {
 	Used   *string  // set to the model that answered
 	Think  string   // how hard to think, or empty for the agent's default
 	Effort *string  // set to the effort it answered with
+	Memory string   // folder that it may read, with what the chat's memory has by topic, or empty
 	Stale  bool     // another talk has worked in the folder since this one did
 
 	Account string // the Claude account to use, or empty for this Mac's login

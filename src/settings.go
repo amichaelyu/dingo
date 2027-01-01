@@ -33,7 +33,7 @@ const settingsRule = `
   use claude, use codex, use agy, use default: the agent for new sessions.
   account <name>, account mac (this Mac's own login), account default: the Claude account.
   auth owner/name, unauth owner/name: let the chat work on a repo, or stop that. In a group, everyone in it may then ask. auth alone, for a group, approves everyone in it everywhere.
-  memory shows the key details of a chat, and forget <number> removes one. The numbers after it move up, so remove the highest first.
+  memory shows the key details of a chat, also those by topic, and memory <topic> only the ones on that topic. forget <number> removes one. To find its number, count the lines that start with "- " in the chat's memory.md, except the topics listed under ## Topics, and go on through the files in its memory folder in alphabetical order. The numbers after it move up, so remove the highest first.
   Commands for everything, only without "in <chat>":
   default signature on or off, default claude (or codex, agy), default account <name or mac>: for chats without their own setting.
   allow <number or email> <name>, remove <number or email>, name <number or email> <name>: approve someone everywhere, undo that, or only set what to call them.
@@ -116,13 +116,12 @@ func (d *dingo) setting(text string) (s setting) {
 		s.login = func(j *job) { d.signInAccount(j, account) }
 	case accounts == "list":
 		s.one = func(_ string, c *work.Chat) string { return d.listAccounts(c) }
-	case strings.EqualFold(bare, "memory"):
-		s.one = func(_ string, c *work.Chat) string { return d.memoryCommand(c, 0) }
+	case memoryText.MatchString(bare):
+		topic := memoryText.FindStringSubmatch(bare)[1]
+		s.one = func(_ string, c *work.Chat) string { return d.showMemory(c, topic) }
 	case forgetText.MatchString(bare):
 		n, _ := strconv.Atoi(forgetText.FindStringSubmatch(bare)[1])
-		if n > 0 {
-			s.one = func(_ string, c *work.Chat) string { return d.memoryCommand(c, n) }
-		}
+		s.one = func(_ string, c *work.Chat) string { return d.forgetDetail(c, n) }
 	case len(f) > 0 && len(f) <= 2 && (strings.EqualFold(f[0], "auth") || strings.EqualFold(f[0], "unauth")):
 		s.one = func(key string, c *work.Chat) string {
 			members, err := d.members(c.Dir)

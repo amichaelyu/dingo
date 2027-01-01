@@ -27,6 +27,8 @@
 (allow file-write* file-ioctl
   (literal "/dev/null") (literal "/dev/tty") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))
 (allow file-read* file-write* (subpath (param "WORK")) (subpath (param "TMP")))
+; What the chat's memory has by topic, and the main file of it. Only Dingo writes there.
+(allow file-read* (subpath (param "MEMORY")) (literal (param "MEMORY_MAIN")))
 ; The login is for the agent itself, not for commands it runs.
 (allow file-read* file-write* (require-all (subpath (param "HOME")) (process-path (param "CLI"))))
 (allow network-bind network-inbound (local ip "localhost:*"))
