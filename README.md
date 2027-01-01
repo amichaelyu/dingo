@@ -8,7 +8,7 @@ It's your setup, it's gonna work.\
 The harness breaks, well it can fix itself too and auto update.\
 Model agnostic, harness agnostic, add whatever you want.\
 Works with Claude Code, Codex, and Antigravity.\
-Claude answers as Sonnet, and Opus writes the code.
+Claude answers as Sonnet, and Opus 5.6 writes the code at high effort.
 
 It works on any messaging platform that has a [connector](docs/connectors.md).\
 If you're curious about a free, high performance iMessage connector reach out: hello@yumichael.com
