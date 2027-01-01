@@ -13,7 +13,8 @@
 
 ## Where things are
 
-- `src/`: the messages themselves: sessions, queues, commands, memory, updates.
+- `src/`: the messages themselves: sessions, queues, commands, memory, reminders,
+  updates.
 - `src/work/`: a chat's folder, git, merging and GitHub. `src/agents/`: running the
   agents and the sandbox. `src/people/`, `src/texts/`, `src/connect/`: names and
   approval, formatting, and the connector.

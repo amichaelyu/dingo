@@ -73,6 +73,28 @@ agents: `claude`, `codex`, `agy`.
 - Owners with `full_access` can also ask for any of these in their own words in a direct
   message, for that chat, another chat by name, or every chat: "turn the signature off in
   Family". "What are my settings?" shows the defaults and what chats have set for themselves.
+- They can also ask there for reminders and tasks: "remind me at 5 to call Sam", "every
+  morning at 8 send me my day". See below.
+
+## Reminders and tasks
+
+These work only in the direct messages of an owner with `full_access`, never in groups or for
+agents in the sandbox.
+
+- **A reminder** is a text that Dingo sends by itself, which uses nothing of your plan.
+- **A task** has an agent do something at that time and texts you the answer. It gets a new
+  session, so your conversation carries on as it was; reply to its text to go on with it. If
+  the chat is busy, it waits its turn.
+- Both can come once, at a time or after a while, or repeat: daily, on weekdays, on some days
+  of the week, monthly, yearly or every few hours. Times are in the Mac's time zone, and stay
+  the same on the clock when summer time starts or ends.
+- `reminders` lists them, and `cancel reminder 2` removes one, also if it is a task.
+- If the Mac was asleep or Dingo wasn't running, what was missed comes once, as soon as it is
+  back, and says that it is late.
+- There can be 30 at most. A reminder can repeat every 30 minutes and a task every hour, but
+  not more often. A task skips a time if it is still busy with the one before.
+- Dingo ignores lines in a task's answer that set reminders or tasks, change settings or update
+  Dingo. The agent that does it still has full access to your Mac, as in the rest of that chat.
 
 ## Sandboxing
 

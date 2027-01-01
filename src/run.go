@@ -81,6 +81,8 @@ type dingo struct {
 
 	updates  sync.Mutex // held while updating, see update.go
 	placing  sync.Mutex // held while a chat's folder is chosen or renamed
+	clock    sync.Mutex // guards timers, and is taken before mu
+	timers   timers     // see reminders.go
 	mu       sync.Mutex // guards the rest
 	lanes    map[string]*lane
 	asked    map[string]askedBy   // by chat, until the next message there
@@ -167,6 +169,7 @@ func run(root, data string, known *people.People) error {
 	if d.st.Chats == nil {
 		d.st.Chats = map[string]*work.Chat{}
 	}
+	d.loadTimers(time.Now())
 
 	link, err := connect.Start(d.cfg.Connector, root, data, d.receive)
 	if err != nil {
@@ -181,6 +184,7 @@ func run(root, data string, known *people.People) error {
 	d.spawn(d.updated)
 	go func() {
 		d.resume()
+		go d.keepTime() // only now, or resume would also send what goes off
 		for in := range d.inbox {
 			d.handle(in)
 		}
@@ -411,6 +415,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.showMemory(c, memoryText.FindStringSubmatch(bare)[1]))
 		})
+	case d.mayTime(sender, group) && timersText.MatchString(bare):
+		d.spawn(func() { d.answer(j, d.timerCommand(key, bare)) })
 	case strings.EqualFold(bare, "stop"):
 		d.mu.Lock()
 		var cancel context.CancelFunc
@@ -623,11 +629,11 @@ func (d *dingo) command(verb, handle, name string) string {
 func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	key, full, name := j.Msg.Chat.ID, j.full, j.name
 	if full && j.Runs > 0 { // it may already have done things that shouldn't happen twice
-		d.answer(j, "Crikey, I got cut off partway through that. Check what's done, then tell me to carry on.")
+		d.answer(j, j.about()+"Crikey, I got cut off partway through that. Check what's done, then tell me to carry on.")
 		return
 	}
 	if j.Runs++; j.Runs > maxRuns {
-		d.answer(j, "Crikey, I got cut off every time I tried that. My log may say why.")
+		d.answer(j, j.about()+"Crikey, I got cut off every time I tried that. My log may say why.")
 		return
 	}
 	d.saveJob(j)
@@ -639,7 +645,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	var err error
 	if c.Repos, err = d.repos(c.Dir); err != nil {
 		log.Printf("finding the chat's repos: %v", err)
-		d.answer(j, "Crikey, that didn't work: "+err.Error()+".")
+		d.answer(j, j.about()+"Crikey, that didn't work: "+err.Error()+".")
 		return
 	}
 	if time.Since(c.Last) > branchIdle {
@@ -647,6 +653,9 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	}
 	last := c.Latest
 	session, started := d.pickTalk(c, j, j.named)
+	if j.Timer != 0 {
+		c.Latest = last // the next message carries on with the talk before
+	}
 	t := c.Talks[session]
 	who := agents.All[t.Agent]
 	d.saveJob(j)
@@ -680,6 +689,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	stopRemark := func() {}
 	switch {
 	case j.Runs > 1 || d.client.Reactions(): // a reaction says it already
+	case j.Timer != 0: // nobody is waiting
 	case started && j.Msg.Chat.Group && d.client.Threads():
 		d.tell(j, "🐾 Dingo is on it. Reply in this thread to keep going.")
 	case started:
@@ -706,12 +716,14 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	})
 	defer close(done)
 
-	mayChange := full && d.owners[people.HandleKey(j.Msg.Sender)]
+	mayChange := full && d.owners[people.HandleKey(j.Msg.Sender)] && j.Timer == 0
 	rules := work.ClaudeRules
 	if full {
 		rules = work.FullRules(c.Repos)
-		if mayChange { // updates and settings
-			rules += updateRule + settingsRule
+		if mayChange { // updates, settings and timers
+			rules += updateRule + settingsRule + timerRule
+		} else if j.Timer != 0 {
+			rules += taskRule
 		}
 		d.addGuide(c)
 	}
@@ -768,6 +780,11 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		if !d.owners[sender] && !d.full[sender] && d.people.Called(sender) == "" {
 			prompt = nameNote + prompt
 		}
+		if mayChange {
+			prompt = d.timeNote(key, t) + prompt
+		} else if j.Timer != 0 {
+			prompt = "(It is " + clockText(time.Now()) + ". A timer started this task.)\n\n" + prompt
+		}
 		var next work.Result
 		var known string
 		known, o.Memory = d.recall(c, t)
@@ -798,11 +815,19 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		var asked []change
 		if reply, asked = takeSettings(reply); asked != nil {
 			var results string
-			results, later = d.changeSettings(key, c, asked)
+			results, later = d.changeSettings(j, c, asked)
 			reply = strings.TrimSpace(reply + "\n\n" + results)
 		}
 		if update && reply == "" {
 			reply = "Righto, updating myself. 🐾"
+		}
+	} else if j.Timer != 0 && err == nil {
+		var asked []change
+		reply, update = takeUpdate(reply)
+		if reply, asked = takeSettings(reply); update || asked != nil {
+			log.Printf("task %d asked for changes, which it can't: update %t, %q", j.Timer, update, asked)
+			reply = strings.TrimSpace(reply + "\n\nI left out a change to my settings, reminders or code, as a task on a timer can't make those.")
+			update = false
 		}
 	}
 	stopRemark()
@@ -825,7 +850,9 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 			if errors.As(err, &said) {
 				reply += " It said: " + util.Short(said.Text, 300)
 			}
-			reply += "\n\nTo try another agent, start a new message with claude, codex or agy."
+			if j.Timer == 0 {
+				reply += "\n\nTo try another agent, start a new message with claude, codex or agy."
+			}
 			if from := people.HandleKey(j.Msg.Sender); d.owners[from] || d.full[from] {
 				reply += " If it's signed out, text me \"" + strings.TrimSpace("login "+who.Cmd+" "+o.Account) + "\" directly."
 			}
@@ -833,9 +860,13 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		if held != "" {
 			reply = held + "\n---\n" + reply
 		}
+		reply = j.about() + reply
 	}
 	if reply == "" {
-		reply = "Done and dusted. 🐾"
+		reply = j.about() + "Done and dusted. 🐾"
+	}
+	if j.Late != "" {
+		reply = j.Late + "\n\n" + reply
 	}
 	if err == nil && d.signs(c) {
 		j.By = agents.Signature(who, model, effort)

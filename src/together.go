@@ -71,7 +71,7 @@ func (d *dingo) follows(key string, msg connect.Message) bool {
 		jobs = append(append(jobs, l.now), l.now.with...)
 	}
 	return slices.ContainsFunc(jobs, func(j *job) bool {
-		return j.epoch == l.epoch && people.HandleKey(j.Msg.Sender) == people.HandleKey(msg.Sender) &&
+		return j.Timer == 0 && j.epoch == l.epoch && people.HandleKey(j.Msg.Sender) == people.HandleKey(msg.Sender) &&
 			(!msg.InThread || j.Msg.Thread == msg.Thread) && time.Duration(msg.Sent-j.Msg.Sent)*time.Millisecond < d.together
 	})
 }
@@ -112,6 +112,9 @@ func (d *dingo) cut(key string) {
 // takeIn returns the waiting messages that carry on from a request's last one,
 // and makes them part of it.
 func (d *dingo) takeIn(l *lane, c *work.Chat, j *job) (more []*job) {
+	if j.Timer != 0 {
+		return nil // nobody wrote it, so nobody adds to it
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	last := j.Msg.Sent
@@ -120,7 +123,7 @@ func (d *dingo) takeIn(l *lane, c *work.Chat, j *job) (more []*job) {
 	}
 	for _, p := range l.pending {
 		m := p.Msg
-		if p.named != nil || p.epoch != j.epoch || people.HandleKey(m.Sender) != people.HandleKey(j.Msg.Sender) || (p.Talk != "" && p.Talk != j.Talk) ||
+		if p.Timer != 0 || p.named != nil || p.epoch != j.epoch || people.HandleKey(m.Sender) != people.HandleKey(j.Msg.Sender) || (p.Talk != "" && p.Talk != j.Talk) ||
 			(m.InThread && c.Threads[m.Thread] != j.Talk) || time.Duration(m.Sent-last)*time.Millisecond >= d.together {
 			continue
 		}

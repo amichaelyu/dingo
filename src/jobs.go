@@ -47,6 +47,9 @@ type job struct {
 	Previews []work.Preview `json:"previews,omitempty"` // still to be added to the reply, see addPreviews
 	Last     string         `json:"last,omitempty"`     // id of the last text that went out
 
+	Timer int    `json:"timer,omitempty"` // the number of the task it is, see reminders.go
+	Late  string `json:"late,omitempty"`  // says so, if that is late
+
 	Failed bool      `json:"failed,omitempty"` // the reply says that it didn't work
 	marked chan bool // closed once the last reaction is on the message
 	asking
@@ -101,6 +104,8 @@ func (d *dingo) resume() {
 			d.dropJob(j)
 		case j.Reply != "":
 			d.spawn(func() { d.deliver(j) })
+		case j.Timer != 0:
+			d.runTask(j)
 		case !d.accept(j, false):
 			d.dropJob(j)
 		}
@@ -211,7 +216,7 @@ func (d *dingo) settle(j *job, text string) {
 // fail answers that it didn't work.
 func (d *dingo) fail(j *job, text string) {
 	j.Failed = true
-	d.answer(j, text)
+	d.answer(j, j.about()+text)
 }
 
 func (d *dingo) deliver(j *job) {

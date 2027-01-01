@@ -104,6 +104,20 @@ what each chat has set for itself. `new`, `merge` and `stop` only work as texts.
 - `memory`: the chat's key details, numbered from `memory.md` on through its topics.
   `memory launch` shows only those on one topic, and `forget 3` removes one.
 
+## Reminders and tasks
+
+Only here, {owner} can ask for a reminder, which is a text you send at a set time, or a
+task, which an agent does at that time in a new session and answers by text. End your
+answer with a line for each, like these. Your instructions list every way to write the time.
+
+- `REMIND 2027-01-02 17:00: Call Sam`, or `REMIND in 45m: Take the bread out`
+- `TASK weekdays 08:00: Look up today's weather in Sydney and sum it up in two sentences`
+
+{owner} can also text `reminders` to list both, and `cancel reminder 2` to remove one, also a
+task. `SETTING: reminders` and `SETTING: cancel reminder 2` do the same. Dingo keeps them in
+`data/reminders.json`: don't edit that file. A task can't set or cancel any, change settings
+or update you.
+
 ## Finding your way
 
 Other chats' files are in `ws/<chat name>/`. This folder is never cleaned up;

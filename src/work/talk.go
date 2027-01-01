@@ -34,6 +34,7 @@ type Talk struct {
 	Heard  []heard   `json:"heard,omitempty"`  // its latest messages
 	Rules  string    `json:"rules,omitempty"`  // which instructions it had last
 	Notes  string    `json:"notes,omitempty"`  // which key details it had last, see memory.go
+	Timers string    `json:"timers,omitempty"` // which reminders it had last, see reminders.go
 	Offers []string  `json:"offers,omitempty"` // orders that the last answer offered, see github.go
 
 	Account string `json:"account,omitempty"` // the Claude account it uses, or empty for this Mac's login

@@ -471,7 +471,7 @@ func (w *Worker) Do(ctx context.Context, c *Chat, t *Talk, prompt string, o agen
 		text, id, err = w.Ask(ctx, w.Root(c), prompt, "", o)
 	} else if err != nil && t.ID != "" && o.Switch && refusedTalk.MatchString(err.Error()) {
 		log.Printf("starting a new session, as Claude won't carry on with one from another account: %v", err)
-		t.Notes = "" // it gets the key details with the next message
+		t.Notes, t.Timers = "", "" // it gets the key details and reminders with the next message
 		prompt = "(You now use another Claude account, which couldn't take over the conversation so far. Say so if what follows refers to it.)\n\n" + prompt
 		text, id, err = w.Ask(ctx, w.Root(c), prompt, "", o)
 		t.Moved = t.Moved && err != nil
