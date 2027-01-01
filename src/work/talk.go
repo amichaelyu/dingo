@@ -35,6 +35,9 @@ type Talk struct {
 	Rules  string    `json:"rules,omitempty"`  // which instructions it had last
 	Notes  string    `json:"notes,omitempty"`  // which key details it had last, see memory.go
 	Offers []string  `json:"offers,omitempty"` // orders that the last answer offered, see github.go
+
+	Account string `json:"account,omitempty"` // the Claude account it uses, or empty for this Mac's login
+	Moved   bool   `json:"moved,omitempty"`   // it began on another account
 }
 
 // Hear gives a message its number in the talk.
@@ -79,7 +82,7 @@ func (w *Worker) talkFiles(c *Chat, t *Talk) (paths []string) {
 	if t.Agent == "claude" {
 		for _, dir := range []string{c.Dir, c.Next} {
 			if dir != "" {
-				p := filepath.Join(w.projectsOf(c), ClaudeSlug(filepath.Join(w.Ws, dir)), t.ID)
+				p := filepath.Join(w.projectsOf(c, t), ClaudeSlug(filepath.Join(w.Ws, dir)), t.ID)
 				paths = append(paths, p, p+".jsonl")
 			}
 		}
@@ -87,7 +90,7 @@ func (w *Worker) talkFiles(c *Chat, t *Talk) (paths []string) {
 	}
 	if a := agents.All[t.Agent]; a != nil {
 		for _, pattern := range a.Talks {
-			found, _ := filepath.Glob(filepath.Join(w.AgentHome(a.Cmd, c.Full), strings.ReplaceAll(pattern, "{id}", t.ID)))
+			found, _ := filepath.Glob(filepath.Join(w.AgentHome(a.Cmd, "", c.Full), strings.ReplaceAll(pattern, "{id}", t.ID)))
 			paths = append(paths, found...)
 		}
 	}

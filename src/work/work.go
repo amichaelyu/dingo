@@ -65,6 +65,7 @@ type Chat struct {
 	Latest  string              `json:"latest,omitempty"`  // talk used last
 	Choice  string              `json:"choice,omitempty"`  // agent the owner chose for this chat
 	Signed  string              `json:"signed,omitempty"`  // "on" or "off" if the owner chose whether answers are signed here
+	Account string              `json:"account,omitempty"` // Claude account the owner chose for this chat, "mac" for this Mac's login
 	Heads   map[string]string   `json:"heads"`             // repo -> last pushed branch
 	Ready   map[string]string   `json:"ready,omitempty"`   // repo -> pushed branch that isn't merged
 	Landed  map[string][]landed `json:"landed,omitempty"`  // repo -> what was merged from here, oldest first
@@ -167,6 +168,7 @@ type Worker struct {
 	Remote      string          // "git@github.com:"
 	Projects    string          // where Claude Code keeps those of chats with full access
 	Logins      string          // see logins.go
+	Accounts    string          // see accounts.go
 	Home        string          // of the user
 	Tmp         string          // holds a temporary folder per chat
 	passes      sync.Mutex      // guards passUntil, see pass.go
@@ -380,6 +382,10 @@ func (w *Worker) prepare(ctx context.Context, c *Chat) error {
 	return nil
 }
 
+// refusedTalk is what Claude says when it won't carry on with a conversation from
+// another account. It hasn't sent anything then. Older versions don't know the option.
+var refusedTalk = regexp.MustCompile(`(?i)session was started with|can't continue on your current sign-in|conversation ran under|unknown option '--allow-account-switch'`)
+
 var lostTalk = regexp.MustCompile(`(?i)no conversation found|no rollout found|conversation .*not found`)
 
 var commitLine = regexp.MustCompile(`(?m)^\s*COMMIT:\s*(.+?)\s*$`)
@@ -461,6 +467,12 @@ func (w *Worker) Do(ctx context.Context, c *Chat, t *Talk, prompt string, o agen
 	if err != nil && t.ID != "" && lostTalk.MatchString(err.Error()) {
 		// Agents delete old conversations after a while.
 		text, id, err = w.Ask(ctx, w.Root(c), prompt, "", o)
+	} else if err != nil && t.ID != "" && o.Switch && refusedTalk.MatchString(err.Error()) {
+		log.Printf("starting a new session, as Claude won't carry on with one from another account: %v", err)
+		t.Notes = "" // it gets the key details with the next message
+		prompt = "(You now use another Claude account, which couldn't take over the conversation so far. Say so if what follows refers to it.)\n\n" + prompt
+		text, id, err = w.Ask(ctx, w.Root(c), prompt, "", o)
+		t.Moved = t.Moved && err != nil
 	}
 	if err != nil {
 		return res, err

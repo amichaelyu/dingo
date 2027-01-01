@@ -27,6 +27,37 @@ const passMargin = 5 * time.Minute // Claude renews its login when this little i
 
 func passPath(home string) string { return filepath.Join(home, ".credentials.json") }
 
+// login is what Claude keeps of a sign-in.
+type login struct {
+	pass   []byte // the login without the part that can renew it
+	token  string
+	until  time.Time // when it runs out
+	renews bool
+}
+
+func readLogin(b []byte) (l login, err error) {
+	var all struct {
+		Login map[string]any `json:"claudeAiOauth"`
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	if d.Decode(&all) != nil || all.Login["accessToken"] == nil { // the error could quote it
+		return l, errors.New("Claude's login isn't in a form I know")
+	}
+	if n, ok := all.Login["expiresAt"].(json.Number); ok {
+		if ms, err := n.Int64(); err == nil {
+			l.until = time.UnixMilli(ms)
+		}
+	}
+	l.token, _ = all.Login["accessToken"].(string)
+	refresh, _ := all.Login["refreshToken"].(string)
+	l.renews = refresh != ""
+	delete(all.Login, "refreshToken")
+	delete(all.Login, "refreshTokenExpiresAt")
+	l.pass, err = json.Marshal(all)
+	return l, err
+}
+
 // macLogin returns the pass from this Mac's Claude login and when it runs out.
 func macLogin(ctx context.Context) (pass []byte, until time.Time, err error) {
 	out, err := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w").Output()
@@ -37,30 +68,18 @@ func macLogin(ctx context.Context) (pass []byte, until time.Time, err error) {
 	if b, err := hex.DecodeString(string(out)); err == nil { // how it prints anything unusual
 		out = b
 	}
-	var all struct {
-		Login map[string]any `json:"claudeAiOauth"`
-	}
-	d := json.NewDecoder(bytes.NewReader(out))
-	d.UseNumber()
-	if d.Decode(&all) != nil || all.Login["accessToken"] == nil { // the error could quote it
-		return nil, until, errors.New("Claude's login in the Keychain isn't in a form I know")
-	}
-	if n, ok := all.Login["expiresAt"].(json.Number); ok {
-		if ms, err := n.Int64(); err == nil {
-			until = time.UnixMilli(ms)
-		}
-	}
-	delete(all.Login, "refreshToken")
-	delete(all.Login, "refreshTokenExpiresAt")
-	pass, err = json.Marshal(all)
-	return pass, until, err
+	l, err := readLogin(out)
+	return l.pass, l.until, err
 }
+
+// renewArgs is a request that is only there to have Claude renew its login.
+var renewArgs = []string{"-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "Say ok."}
 
 // renewLogin has Claude renew this Mac's login, which it does when it is used.
 func renewLogin(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "Say ok.")
+	cmd := exec.CommandContext(ctx, "claude", renewArgs...)
 	cmd.Dir = os.TempDir()
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {
@@ -69,10 +88,24 @@ func renewLogin(ctx context.Context) error {
 	return nil
 }
 
-// givePass puts a fresh pass in home, if the one there is about to run out.
-func (w *Worker) givePass(ctx context.Context, home string) error {
+// givePass puts a fresh pass in home, if the one there is about to run out. It is
+// for a named account, or this Mac's login.
+func (w *Worker) givePass(ctx context.Context, home, account string) error {
 	w.passes.Lock()
 	defer w.passes.Unlock()
+	if account != "" {
+		l, err := w.accountLogin(ctx, account, passMargin)
+		if err != nil {
+			return err
+		}
+		if had, err := os.ReadFile(passPath(home)); err == nil && bytes.Equal(had, l.pass) {
+			return nil
+		}
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			return err
+		}
+		return util.WriteFile(passPath(home), l.pass)
+	}
 	if time.Until(w.passUntil) > passMargin && util.Exists(passPath(home)) {
 		return nil
 	}
@@ -98,15 +131,20 @@ func (w *Worker) givePass(ctx context.Context, home string) error {
 	return nil
 }
 
-// AskHere runs one request on this Mac's logins.
+// AskHere runs one request on this Mac's logins, or a named Claude account.
 func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agents.Options) (text, id string, err error) {
 	if o.Agent.Cmd == "claude" && !o.Full {
-		if err := w.givePass(ctx, o.Home); err != nil {
+		if err := w.givePass(ctx, o.Home, o.Account); err != nil {
 			return "", "", err
 		}
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		go w.keepPass(ctx, o.Home)
+		go w.keepPass(ctx, o.Home, o.Account)
+	}
+	if o.Agent.Cmd == "claude" && o.Full && o.Account != "" {
+		if o.Token, err = w.accountToken(ctx, o.Account); err != nil {
+			return "", "", err
+		}
 	}
 	if o.Agent.Cmd == "agy" && !o.Full {
 		if err := w.giveAgyLogin(ctx, o.Home); err != nil {
@@ -117,7 +155,7 @@ func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agen
 }
 
 // keepPass renews the pass while a request runs. Claude picks up the new one.
-func (w *Worker) keepPass(ctx context.Context, home string) {
+func (w *Worker) keepPass(ctx context.Context, home, account string) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
@@ -125,7 +163,7 @@ func (w *Worker) keepPass(ctx context.Context, home string) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := w.givePass(ctx, home); err != nil && ctx.Err() == nil {
+			if err := w.givePass(ctx, home, account); err != nil && ctx.Err() == nil {
 				log.Print(err)
 			}
 		}

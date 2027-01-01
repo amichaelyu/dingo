@@ -64,7 +64,9 @@ agents: `claude`, `codex`, `agy`.
   the latest version from `main`.
 - Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and
   `login codex` signs in. `signature off` and `signature on` say whether answers in the
-  chat end with the agent's name, `default signature off` does it for every chat. `allow <number> <name>`, `remove <number>` and `list`
+  chat end with the agent's name, `default signature off` does it for every chat.
+  `login claude work` signs in to another Claude account and calls it work, `account work`
+  uses it in the chat, `default account work` in every chat, and `accounts` lists them. `allow <number> <name>`, `remove <number>` and `list`
   manage who may ask, `name <number> <name>` only says what to call someone; `auth owner/name` gives a group its own repo.
 
 ## Sandboxing
@@ -85,6 +87,11 @@ commands they run can do:
 - **Codex uses its own sandbox**, set to the same limits. With `full_access`, Dingo
   turns it off if the ChatGPT account allows that. Some workspaces don't, and then
   Codex can only change files in that chat's folder. There's nothing to set up.
+- **More Claude accounts** are kept in `data/accounts/`. An agent in the sandbox gets the part
+  of its chat's account that works for a few hours, as with this Mac's own login. In a
+  `full_access` chat a named account has no claude.ai connectors, and one request can't
+  run longer than the login lasts, which is at least four hours if Claude gives it that
+  long. Claude Code's settings, MCP servers and conversations stay the same.
 - **It isn't a guarantee.** A malicious page or package could still get an agent to
   send out the files of that chat, so keep secrets out of its repos.
 

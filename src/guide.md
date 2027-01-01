@@ -67,6 +67,14 @@ session. {owner} can also text these; suggest them rather than editing files:
   the agent, like "— Claude Sonnet 5.6". `signature default` undoes it.
 - `default signature off` or `on`, only here: the same for chats without their own setting.
 - `login codex`, only here: sign in. `agent` shows which one a chat uses.
+- `login claude work`, only here: sign in to another Claude account, called work.
+  Doing that again replaces its login.
+- `account work`: the Claude account for this chat, whose sessions carry on with it if
+  Claude allows that and start over if not. `account mac` is this Mac's own login, and
+  `account default` undoes the choice.
+- `default account work`, only here: the account for chats without their own.
+  `default account mac` goes back to this Mac's login.
+- `accounts`, only here: lists them. Nothing switches by itself at a usage limit.
 
 ## Finding your way
 

@@ -187,5 +187,8 @@ func (d *dingo) whichAgent(c *work.Chat) string {
 	if agents.All[c.Choice] == nil {
 		reply += ", the default"
 	}
+	if account := d.accountFor(c); account != "" && d.agentFor(c).Cmd == "claude" {
+		reply += ". Claude uses the account " + account + " here"
+	}
 	return reply + ". Start a message with claude, codex or agy to pick one for a new session."
 }

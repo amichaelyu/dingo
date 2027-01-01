@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -105,6 +106,9 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 	}
 	if resume != "" {
 		args = append(args, "--resume", resume)
+		if o.Switch {
+			args = append(args, "--allow-account-switch")
+		}
 	}
 	return args, prompt
 }
@@ -353,6 +357,13 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 			}
 			cmd.Env = append(plainEnv(home, o.Tmp), caches(dir, o.Tmp)...)
 		}
+		if o.Token != "" {
+			done, err := PassToken(cmd, o.Token)
+			if err != nil {
+				return "", "", err
+			}
+			defer done()
+		}
 	}
 	cmd.WaitDelay = 10 * time.Second
 	if o.Full {
@@ -509,4 +520,29 @@ type Options struct {
 	Think  string   // how hard to think, or empty for the agent's default
 	Effort *string  // set to the effort it answered with
 	Stale  bool     // another talk has worked in the folder since this one did
+
+	Account string // the Claude account to use, or empty for this Mac's login
+	Token   string // its token, for a request with full access
+	Switch  bool   // the conversation may have begun on another account
+}
+
+// PassToken gives Claude a token through a pipe. Call done once it has ended.
+// Agents in a sandbox can read the environment of other programs, so the token
+// can't go there.
+func PassToken(cmd *exec.Cmd, token string) (done func(), err error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	_, err = w.WriteString(token) // far less than a pipe holds
+	w.Close()
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { // these would come first
+		return strings.HasPrefix(v, "ANTHROPIC_API_KEY=") || strings.HasPrefix(v, "ANTHROPIC_AUTH_TOKEN=") || strings.HasPrefix(v, "CLAUDE_CODE_OAUTH_TOKEN=")
+	}), "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3")
+	cmd.ExtraFiles = []*os.File{r} // the first is number 3
+	return func() { r.Close() }, nil
 }

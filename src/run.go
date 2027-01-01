@@ -51,6 +51,7 @@ type state struct {
 	Chats map[string]*work.Chat `json:"chats"` // saved copies, never changed in place
 
 	Default  string `json:"default,omitempty"`  // agent for chats without their own choice
+	Account  string `json:"account,omitempty"`  // Claude account for those, or empty for this Mac's login
 	Unsigned bool   `json:"unsigned,omitempty"` // answers aren't signed, except in chats with their own setting
 }
 
@@ -147,6 +148,7 @@ func run(root, data string, known *people.People) error {
 		return err
 	}
 	d.work.Projects = filepath.Join(home, ".claude", "projects")
+	d.work.Accounts = filepath.Join(data, "accounts")
 	d.work.Logins, d.work.Home, d.work.Tmp = filepath.Join(data, "logins"), home, "/private/tmp/dingo"
 	if err := os.MkdirAll(d.work.GitDirs, 0o700); err != nil {
 		return err
@@ -337,6 +339,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	verb, handle, who := parseCommand(text)
 	about, chosen := agentCommand(bare)
 	signing, forAll := signatureCommand(bare)
+	accounts, account := accountCommand(bare)
 	var named *agents.Agent
 	if len(f) > 1 {
 		named = agents.Named(f[0])
@@ -366,11 +369,14 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.useAgent(key, c, chosen))
 		})
-	case signing != "" && !owner:
+	case (signing != "" || accounts != "") && !owner:
 		d.spawn(func() { d.answer(j, "Sorry mate, only "+d.boss()+" can change that. 🐾") })
 	case signing != "" && !forAll:
 		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.setSignature(key, c, signing)) })
-	case (about != "" || forAll) && group:
+	case accounts == "use":
+		d.cut(key)
+		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.useAccount(key, c, account)) })
+	case (about != "" || forAll || accounts != "") && group:
 		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
 	case about == "default":
 		d.cut(key)
@@ -381,7 +387,13 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	case forAll:
 		d.spawn(func() { d.answer(j, d.setDefaultSignature(signing)) })
 	case about == "login":
-		d.spawn(func() { d.signIn(j, chosen) })
+		d.spawn(func() { d.signIn(j, chosen, "") })
+	case accounts == "default":
+		d.spawn(func() { d.answer(j, d.setDefaultAccount(account)) })
+	case accounts == "login":
+		d.spawn(func() { d.signInAccount(j, account) })
+	case accounts == "list":
+		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.listAccounts(c)) })
 	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
 		d.cut(key)
 		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.startOver(key, c, group)) })
@@ -641,6 +653,16 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		log.Printf("removing old conversations: %v", err)
 	}
 	c.Used, c.Full = time.Now(), full
+	o := agents.Options{Full: full, Agent: who}
+	if who.Cmd == "claude" {
+		if account := d.accountFor(c); account != t.Account {
+			if err := d.work.SwitchAccount(c, t, account); err != nil {
+				log.Printf("starting a new session: %v", err)
+				t.ID, t.Notes = "", ""
+			}
+		}
+		o.Account, o.Switch = t.Account, t.Account != "" || t.Moved
+	}
 	d.publish(key, c)
 
 	if !full {
@@ -713,7 +735,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		cancel()
 	}()
 	start := time.Now()
-	o := agents.Options{Rules: d.named(rules), Full: full, Agent: who, Home: d.work.AgentHome(who.Cmd, full), Tmp: tmp, Stale: last != "" && last != session}
+	o.Rules, o.Home, o.Tmp, o.Stale = d.named(rules), d.work.AgentHome(who.Cmd, o.Account, full), tmp, last != "" && last != session
 	for range maxSettles {
 		time.Sleep(d.settles)
 		if d.settles == 0 || len(d.takeIn(l, c, j)) == 0 {
@@ -794,7 +816,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 			}
 			reply += "\n\nTo try another agent, start a new message with claude, codex or agy."
 			if from := people.HandleKey(j.Msg.Sender); d.owners[from] || d.full[from] {
-				reply += " If it's signed out, text me \"login " + who.Cmd + "\" directly."
+				reply += " If it's signed out, text me \"" + strings.TrimSpace("login "+who.Cmd+" "+o.Account) + "\" directly."
 			}
 		}
 		if held != "" {

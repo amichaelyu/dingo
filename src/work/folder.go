@@ -103,20 +103,13 @@ func (w *Worker) move(c *Chat, save func()) error {
 		if t.Agent != "claude" || t.ID == "" {
 			continue // the others don't file by folder
 		}
-		id := t.ID
-		old, next := filepath.Join(w.projectsOf(c), ClaudeSlug(from)), filepath.Join(w.projectsOf(c), ClaudeSlug(to))
+		old, next := filepath.Join(w.projectsOf(c, t), ClaudeSlug(from)), filepath.Join(w.projectsOf(c, t), ClaudeSlug(to))
 		if old == next {
 			continue
 		}
-		if err := os.MkdirAll(next, 0o700); err != nil {
+		if err := moveTalk(t.ID, old, next); err != nil {
 			return err
 		}
-		for _, f := range []string{id + ".jsonl", id} {
-			if err := os.Rename(filepath.Join(old, f), filepath.Join(next, f)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("moving the Claude conversation: %w", err)
-			}
-		}
-		os.Remove(old) // only succeeds once empty
 	}
 	c.Dir, c.Next = c.Next, ""
 	save()
