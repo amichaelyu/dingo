@@ -50,7 +50,8 @@ type state struct {
 	Seen  map[string]time.Time  `json:"seen"`
 	Chats map[string]*work.Chat `json:"chats"` // saved copies, never changed in place
 
-	Default string `json:"default,omitempty"` // agent for chats without their own choice
+	Default  string `json:"default,omitempty"`  // agent for chats without their own choice
+	Unsigned bool   `json:"unsigned,omitempty"` // answers aren't signed, except in chats with their own setting
 }
 
 type dingo struct {
@@ -335,6 +336,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	f := strings.Fields(bare)
 	verb, handle, who := parseCommand(text)
 	about, chosen := agentCommand(bare)
+	signing, forAll := signatureCommand(bare)
 	var named *agents.Agent
 	if len(f) > 1 {
 		named = agents.Named(f[0])
@@ -364,7 +366,11 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.useAgent(key, c, chosen))
 		})
-	case about != "" && group:
+	case signing != "" && !owner:
+		d.spawn(func() { d.answer(j, "Sorry mate, only "+d.boss()+" can change that. 🐾") })
+	case signing != "" && !forAll:
+		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.setSignature(key, c, signing)) })
+	case (about != "" || forAll) && group:
 		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
 	case about == "default":
 		d.cut(key)
@@ -372,6 +378,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			c.Latest = ""
 			d.answer(j, d.setDefault(chosen))
 		})
+	case forAll:
+		d.spawn(func() { d.answer(j, d.setDefaultSignature(signing)) })
 	case about == "login":
 		d.spawn(func() { d.signIn(j, chosen) })
 	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
@@ -796,7 +804,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	if reply == "" {
 		reply = "Done and dusted. 🐾"
 	}
-	if err == nil {
+	if err == nil && d.signs(c) {
 		j.By = agents.Signature(who, model, effort)
 	}
 	j.Failed = err != nil

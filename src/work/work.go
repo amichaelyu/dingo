@@ -64,6 +64,7 @@ type Chat struct {
 	Threads map[string]string   `json:"threads,omitempty"` // first message of a thread -> talk
 	Latest  string              `json:"latest,omitempty"`  // talk used last
 	Choice  string              `json:"choice,omitempty"`  // agent the owner chose for this chat
+	Signed  string              `json:"signed,omitempty"`  // "on" or "off" if the owner chose whether answers are signed here
 	Heads   map[string]string   `json:"heads"`             // repo -> last pushed branch
 	Ready   map[string]string   `json:"ready,omitempty"`   // repo -> pushed branch that isn't merged
 	Landed  map[string][]landed `json:"landed,omitempty"`  // repo -> what was merged from here, oldest first

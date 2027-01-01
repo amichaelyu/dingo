@@ -63,7 +63,8 @@ agents: `claude`, `codex`, `agy`.
 - Owners: ask Dingo to update itself, in any words, in a direct message. It installs
   the latest version from `main`.
 - Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and
-  `login codex` signs in. `allow <number> <name>`, `remove <number>` and `list`
+  `login codex` signs in. `signature off` and `signature on` say whether answers in the
+  chat end with the agent's name, `default signature off` does it for every chat. `allow <number> <name>`, `remove <number>` and `list`
   manage who may ask, `name <number> <name>` only says what to call someone; `auth owner/name` gives a group its own repo.
 
 ## Sandboxing

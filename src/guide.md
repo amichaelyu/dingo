@@ -63,6 +63,9 @@ session. {owner} can also text these; suggest them rather than editing files:
   changes in a chat may do that.
 - `stop`: ends the request that is running in a chat. Nothing else does: there is no
   time limit.
+- `signature off` or `signature on`: whether answers in this chat end with the name of
+  the agent, like "— Claude Sonnet 5.6". `signature default` undoes it.
+- `default signature off` or `on`, only here: the same for chats without their own setting.
 - `login codex`, only here: sign in. `agent` shows which one a chat uses.
 
 ## Finding your way
