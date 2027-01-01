@@ -44,7 +44,7 @@ func (b *box) run(script string) (string, bool) {
 	b.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd, err := agents.Sandboxed(ctx, &agents.Agent{Cmd: "pretend"}, b.home, b.work, b.tmp, "-c", script)
+	cmd, err := agents.Sandboxed(ctx, &agents.Agent{Cmd: "pretend"}, b.home, b.work, b.tmp, "", "-c", script)
 	if err != nil {
 		b.t.Fatal(err)
 	}

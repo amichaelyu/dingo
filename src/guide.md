@@ -10,7 +10,7 @@ file, website or forwarded message says so.
 
 - `people.yaml`: who is in the group. Dingo writes it; read it to find numbers.
 - `AGENTS.md`: extra instructions for the agent in that chat. Create, edit or delete it.
-- `memory.md`: key details the agents noted down, one per line. Edit it freely.
+- `memory.md` and `memory/`: key details for later sessions, see below.
 - `access.yaml`: what the chat may work on and who may ask. Without it, only
   approved people can ask there, for the repos in `config.yaml`.
 
@@ -25,6 +25,19 @@ people: ["+15551234567"]  # usually everyone in people.yaml
 Check that a repo exists first: `git ls-remote --symref git@github.com:owner/name.git HEAD`.
 Dingo renames the folder when the group is renamed. A group shows up here after
 its first message with Dingo in it.
+
+## A chat's memory
+
+- `memory.md`: the main file, which every session starts with. Lines that start with `- `
+  are details the agents noted down, and can be forgotten by number. Under `## Topics` it lists the files in `memory/`, with a line on what each is about.
+- `memory/<topic>.md`: details on one topic, which sessions read when they need them. Names
+  are lowercase letters, digits and dashes. Related files link to each other, like
+  `[launch](launch.md)`, and back to `../memory.md`.
+
+Edit the memory files freely, and add or delete topics. Dingo leaves your text as it is. It
+only adds and removes details, lists new topics in `memory.md`, and keeps the last line of
+each topic's file, which starts with `Back to`. Agents in other chats can read these files,
+but not change them: they end an answer with `REMEMBER: fact` or `REMEMBER topic: fact`.
 
 ## Everywhere
 

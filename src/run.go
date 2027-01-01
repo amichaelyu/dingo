@@ -397,18 +397,19 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
 		d.cut(key)
 		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.startOver(key, c, group)) })
-	case strings.EqualFold(bare, "memory") || forgetText.MatchString(bare):
-		n := 0
-		if m := forgetText.FindStringSubmatch(bare); m != nil {
-			n, _ = strconv.Atoi(m[1])
-		}
+	case forgetText.MatchString(bare) || memoryText.MatchString(bare) && d.hasTopic(key, memoryText.FindStringSubmatch(bare)[1]):
 		d.enqueue(key, func(c *work.Chat) {
 			if err := d.place(c, msg.Chat, name); err != nil {
 				log.Printf("chat folder: %v", err)
 				d.fail(j, failed)
 				return
 			}
-			d.answer(j, d.memoryCommand(c, n))
+			if m := forgetText.FindStringSubmatch(bare); m != nil {
+				n, _ := strconv.Atoi(m[1])
+				d.answer(j, d.forgetDetail(c, n))
+				return
+			}
+			d.answer(j, d.showMemory(c, memoryText.FindStringSubmatch(bare)[1]))
 		})
 	case strings.EqualFold(bare, "stop"):
 		d.mu.Lock()
@@ -768,7 +769,9 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 			prompt = nameNote + prompt
 		}
 		var next work.Result
-		next, err = d.work.Do(ctx, c, t, d.recall(c, t)+prompt, o)
+		var known string
+		known, o.Memory = d.recall(c, t)
+		next, err = d.work.Do(ctx, c, t, known+prompt, o)
 		cleanup()
 		if err != nil {
 			break

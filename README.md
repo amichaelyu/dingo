@@ -53,8 +53,9 @@ agents: `claude`, `codex`, `agy`.
   changes may do that.
 - Texts sent right after one another count as one request and get one answer. In a
   group only the first needs a tag.
-- Dingo notes down key details of each chat for later sessions. `@dingo memory`
-  shows them and `@dingo forget 3` removes one.
+- Dingo notes down key details of each chat for later sessions, in `chats/<chat>/memory.md`
+  and, by topic, in the `memory/` folder next to it. `@dingo memory` shows them,
+  `@dingo memory launch` only those on one topic, and `@dingo forget 3` removes one.
 - Replying to any message of an older session goes back to it.
 - 🐾 on a message means Dingo is on it, ✅ that it is done and ⚠️ that it failed. Of
   texts sent right after one another, only the first gets one.
@@ -76,7 +77,7 @@ commands they run can do:
 
 | | In the sandbox |
 |---|---|
-| Files | Only the chat's own folder and a temporary one, plus system files and Homebrew programs to read |
+| Files | Only the chat's own folder and a temporary one, plus the chat's memory, system files and Homebrew programs to read |
 | Internet | Public sites, through a proxy inside Dingo |
 | Local network, VPNs and this Mac's own services | Blocked |
 | Keychain, home folder and other chats | Blocked |
