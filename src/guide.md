@@ -29,15 +29,21 @@ its first message with Dingo in it.
 ## A chat's memory
 
 - `memory.md`: the main file, which every session starts with. Lines that start with `- `
-  are details the agents noted down, and can be forgotten by number. Under `## Topics` it lists the files in `memory/`, with a line on what each is about.
+  are details the agents noted down, and can be forgotten by number. Under `## Topics` it
+  lists the files in `memory/`, like `- [[launch]]: what it is about`.
 - `memory/<topic>.md`: details on one topic, which sessions read when they need them. Names
-  are lowercase letters, digits and dashes. Related files link to each other, like
-  `[launch](launch.md)`, and back to `../memory.md`.
+  are lowercase letters, digits and dashes, but not `memory` or `agents`, which would clash
+  with the chat's own `memory.md` and `AGENTS.md`.
 
-Edit the memory files freely, and add or delete topics. Dingo leaves your text as it is. It
-only adds and removes details, lists new topics in `memory.md`, and keeps the last line of
-each topic's file, which starts with `Back to`. Agents in other chats can read these files,
-but not change them: they end an answer with `REMEMBER: fact` or `REMEMBER topic: fact`.
+The files link to each other as in Obsidian, which can open a chat's folder as a vault:
+`[[launch]]` means `memory/launch.md`, and `[[memory]]` means `memory.md`.
+
+Edit the memory files freely, and add or delete topics. Dingo leaves your text and links as
+they are. It only adds and removes details, lists new topics under `## Topics`, and keeps the
+last line of each topic's file, which starts with `Back to [[memory]].` and links to related
+topics. When you delete a topic's file, delete its line under `## Topics` and links to it too.
+Agents in other chats can read these files, but not change them: they end an answer with
+`REMEMBER: fact` or `REMEMBER topic: fact`.
 
 ## Everywhere
 

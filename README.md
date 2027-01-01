@@ -56,6 +56,7 @@ agents: `claude`, `codex`, `agy`.
 - Dingo notes down key details of each chat for later sessions, in `chats/<chat>/memory.md`
   and, by topic, in the `memory/` folder next to it. `@dingo memory` shows them,
   `@dingo memory launch` only those on one topic, and `@dingo forget 3` removes one.
+  The files link to each other with `[[launch]]`, so the chat's folder opens as an Obsidian vault.
 - Replying to any message of an older session goes back to it.
 - 🐾 on a message means Dingo is on it, ✅ that it is done and ⚠️ that it failed. Of
   texts sent right after one another, only the first gets one.
