@@ -714,7 +714,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	}
 	var got work.Result
 	if !j.Msg.Chat.Group {
-		o.Think = "high"
+		o.Think = "medium"
 	}
 	var model, effort string
 	o.Used, o.Effort = &model, &effort

@@ -46,6 +46,7 @@ agents: `claude`, `codex`, `agy`.
   Tag Dingo again within two hours to go on, reply in a thread, or just answer its
   question.
 - A direct chat is one session that carries on. `new` starts over, anywhere.
+  Claude and Codex use medium effort there.
 - Changes in a chat stay on one branch, with one preview link, until they are merged, someone
   says `new` or the chat is quiet for a week.
 - `@dingo merge` puts the latest preview on the main branch. Anyone who may ask for
