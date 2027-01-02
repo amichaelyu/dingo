@@ -830,7 +830,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	for round := 1; ; round++ {
 		prompt, cleanup := d.prompt(c, t, batch)
 		if round > 1 {
-			prompt = "(This came while you were working on the message before. Your answer to that hasn't been sent, so give one answer to everything now.)\n\n" + prompt
+			prompt = "(This came while you were working on the message before. Your answer to that hasn't been sent, so read them together, usually as one thought, and give one answer to everything now.)\n\n" + prompt
 		}
 		o.May = nil
 		if round == 1 {
