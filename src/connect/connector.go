@@ -62,6 +62,14 @@ type Location struct {
 	Accuracy  float64 `json:"accuracy"` // in meters
 	Seen      int64   `json:"seen"`     // milliseconds since 1970
 	Address   string  `json:"address"`
+	Activity
+}
+
+// Activity is what somebody was doing when they were last seen, as far as their phone could tell.
+type Activity struct {
+	Motion     string   `json:"motion,omitempty"`      // stationary, walking, running, cycling or automotive
+	Speed      *float64 `json:"speed,omitempty"`       // in meters per second
+	SpeedRough bool     `json:"speed_rough,omitempty"` // worked out from two locations
 }
 
 // Outgoing is a text to send.
@@ -323,7 +331,7 @@ func (c *connector) Fetch(ref json.RawMessage, path string) error {
 	return err
 }
 
-// Locate asks where someone is now. It returns nothing if they don't share that.
+// Locate asks where someone was last seen. It returns nothing if they don't share that.
 func (c *connector) Locate(handle string) ([]Location, error) {
 	e, err := c.call(request{Type: "locations", Contact: handle}, 6*time.Minute)
 	return e.Locations, err
