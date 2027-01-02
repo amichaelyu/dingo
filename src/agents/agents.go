@@ -190,8 +190,15 @@ func codexAsk(prompt, resume string, o Options) ([]string, string) {
 		for _, p := range []string{"bin", "Caskroom/codex", "Cellar", "opt", "lib", "etc/ca-certificates"} {
 			files += "," + quote("/opt/homebrew/"+p) + `="read"`
 		}
+		settings, _ := filepath.Glob("/opt/homebrew/etc/openssl@*/openssl.cnf") // or Node doesn't start
+		for _, p := range settings {
+			files += "," + quote(p) + `="read"`
+		}
 		if o.Memory != "" {
 			files += "," + quote(o.Memory) + `="read",` + quote(o.Memory+".md") + `="read"`
+		}
+		if o.Own != "" {
+			files += "," + quote(o.Own) + `="` + map[bool]string{true: "write", false: "read"}[o.Change] + `"`
 		}
 		args = append(args, "--ignore-user-config", "--ignore-rules", "--disable", "apps", // those act on the account
 			"-c", `default_permissions="dingo"`,
@@ -318,6 +325,12 @@ func (a *Agent) ownSandbox() bool { return a.Cmd == "codex" }
 // its login and conversations, work and tmp are the folders it may change. memory is
 // one it may read, along with the .md file of that name next to it, or empty.
 func Sandboxed(ctx context.Context, a *Agent, home, work, tmp, memory string, args ...string) (*exec.Cmd, error) {
+	return sandboxed(ctx, a, home, work, tmp, memory, "", false, args...)
+}
+
+// sandboxed also gives it the folder someone set up for their agents, if own isn't empty.
+// It may only change that if change is set.
+func sandboxed(ctx context.Context, a *Agent, home, work, tmp, memory, own string, change bool, args ...string) (*exec.Cmd, error) {
 	proxy, err := webProxy()
 	if err != nil {
 		return nil, err
@@ -345,6 +358,16 @@ func Sandboxed(ctx context.Context, a *Agent, home, work, tmp, memory string, ar
 		main = memory + ".md"
 	}
 	full = append(full, "-D", "MEMORY="+memory, "-D", "MEMORY_MAIN="+main)
+	read, write := work, work // which it may already
+	if own != "" {
+		if own, err = filepath.EvalSymlinks(own); err != nil {
+			return nil, err
+		}
+		if read = own; change {
+			write = own
+		}
+	}
+	full = append(full, "-D", "OWN="+read, "-D", "OWN_CHANGE="+write)
 	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", append(append(full, cli), args...)...)
 	cmd.Dir = work
 	url := "http://127.0.0.1:" + proxy
@@ -355,7 +378,7 @@ func Sandboxed(ctx context.Context, a *Agent, home, work, tmp, memory string, ar
 	cmd.Env = append(plainEnv(userHome, tmp), "CLAUDE_CONFIG_DIR="+home, "CLAUDE_CODE_TMPDIR="+tmp, "DISABLE_AUTOUPDATER=1",
 		"HTTPS_PROXY="+url, "HTTP_PROXY="+url, "https_proxy="+url, "http_proxy="+url, "NODE_USE_ENV_PROXY=1", "SSL_CERT_FILE="+certs(),
 		"AGY_CLI_DISABLE_AUTO_UPDATE=true", "ASTRO_TELEMETRY_DISABLED=1")
-	cmd.Env = append(cmd.Env, caches(work, tmp)...)
+	cmd.Env = append(append(cmd.Env, caches(work, tmp)...), ownTools(own, change)...)
 	return cmd, nil
 }
 
@@ -367,9 +390,25 @@ func caches(work, tmp string) []string {
 		"UV_CACHE_DIR=" + cache + "/uv", "UV_PYTHON_INSTALL_DIR=" + cache + "/python", "UV_NO_CONFIG=1", "XDG_CONFIG_HOME=" + filepath.Join(tmp, "config")}
 }
 
+const systemPath = "/opt/homebrew/bin:/usr/bin:/bin"
+
+// ownTools has programs found in, and installed to, someone's own folder. They come after
+// the usual ones, so that they can't take the place of those by accident.
+func ownTools(own string, change bool) []string {
+	if own == "" {
+		return nil
+	}
+	env := []string{"PATH=" + systemPath + ":" + filepath.Join(own, "bin")}
+	if change {
+		env = append(env, "BUN_INSTALL="+filepath.Join(own, "bun"), "BUN_INSTALL_BIN="+filepath.Join(own, "bin"), "npm_config_prefix="+own,
+			"UV_TOOL_DIR="+filepath.Join(own, "uv"), "UV_TOOL_BIN_DIR="+filepath.Join(own, "bin"), "UV_PYTHON_INSTALL_DIR="+filepath.Join(own, "python"), "UV_LINK_MODE=copy")
+	}
+	return env
+}
+
 // plainEnv leaves out Dingo's own environment, which may hold keys.
 func plainEnv(home, tmp string) []string {
-	return []string{"PATH=/opt/homebrew/bin:/usr/bin:/bin", "SHELL=/bin/zsh", "LANG=en_US.UTF-8", "USER=" + os.Getenv("USER"), "HOME=" + home, "TMPDIR=" + tmp}
+	return []string{"PATH=" + systemPath, "SHELL=/bin/zsh", "LANG=en_US.UTF-8", "USER=" + os.Getenv("USER"), "HOME=" + home, "TMPDIR=" + tmp}
 }
 
 // certs is the fuller list from Homebrew if it is there. Without the Keychain,
@@ -424,7 +463,7 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 	args, stdin := o.Agent.Ask(prompt, resume, o)
 	var cmd *exec.Cmd
 	if !o.Full && !o.Agent.ownSandbox() {
-		if cmd, err = Sandboxed(ctx, o.Agent, o.Home, dir, o.Tmp, o.Memory, args...); err != nil {
+		if cmd, err = sandboxed(ctx, o.Agent, o.Home, dir, o.Tmp, o.Memory, o.Own, o.Change, args...); err != nil {
 			return "", "", err
 		}
 		if o.Closed { // or it reads the files that a prompt names with an @, also without tools
@@ -442,7 +481,8 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 			if err != nil {
 				return "", "", err
 			}
-			cmd.Env = append(plainEnv(home, o.Tmp), caches(dir, o.Tmp)...)
+			cmd.Env = append(append(plainEnv(home, o.Tmp), caches(dir, o.Tmp)...), ownTools(o.Own, o.Change)...)
+			cmd.Env = append(cmd.Env, "SSL_CERT_FILE="+certs())                                       // Node looks in a place it can't read here
 			for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"} { // its own sends commands' traffic on to ours
 				cmd.Env = append(cmd.Env, name+"=http://127.0.0.1:"+proxy)
 			}
@@ -640,6 +680,8 @@ type Options struct {
 	Think  string   // how hard to think, or empty for the agent's default
 	Effort *string  // set to the effort it answered with
 	Memory string   // folder that it may read, with what the chat's memory has by topic, or empty
+	Own    string   // folder that the person who asks has set up for their agents, or empty
+	Change bool     // it may change that
 	Stale  bool     // another talk has worked in the folder since this one did
 
 	Env     []string // more for the agent's environment

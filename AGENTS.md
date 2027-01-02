@@ -4,6 +4,8 @@
   needed. Run the tests before, restart it once per deploy, check that it gets ready,
   and go back to the version before if it doesn't: never leave it restarting over and
   over. Pick a moment when no request is running.
+- The same goes for `imconnect`, its iMessage connector, which is built from corten-matrix. The
+  Matrix bridge in that repo is another program, which needs the owner's explicit permission each time.
 - Keep it independent of any messaging platform. What is particular to one belongs
   in its connector, in another repo. `docs/connectors.md` is the contract: change it
   together with `src/connect/connector.go`, and raise `protocol` if old connectors would break.

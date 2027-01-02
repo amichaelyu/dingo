@@ -5,7 +5,7 @@
 (deny default)
 (allow process-fork)
 (allow process-exec (literal (param "CLI")) (subpath "/bin") (subpath "/usr/bin") (subpath "/opt/homebrew")
-  (subpath (param "WORK")) (subpath (param "TMP"))) ; packages bring their own programs
+  (subpath (param "WORK")) (subpath (param "TMP")) (subpath (param "OWN"))) ; packages bring their own programs
 ; The agent may read its login, so commands must not start it: some of what it can do, such
 ; as searching files, would read that for them.
 (deny process-exec (require-all (literal (param "CLI"))
@@ -33,6 +33,9 @@
 (allow file-read* file-write* (subpath (param "WORK")) (subpath (param "TMP")))
 ; What the chat's memory has by topic, and the main file of it. Only Dingo writes there.
 (allow file-read* (subpath (param "MEMORY")) (literal (param "MEMORY_MAIN")))
+; What the person who asks has set up for their agents, see setup.go.
+(allow file-read* (subpath (param "OWN")))
+(allow file-write* (subpath (param "OWN_CHANGE")))
 ; The login is for the agent itself, not for commands it runs.
 (allow file-read* file-write* (require-all (subpath (param "HOME")) (process-path (param "CLI"))))
 (allow network-bind network-inbound (local ip "localhost:*"))

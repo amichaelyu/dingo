@@ -72,8 +72,13 @@ agents: `claude`, `codex`, `agy`.
   rename one.
 - Other people never get your accounts in a direct chat, and in a group only the one for the
   group's usual agent. For the rest they use their own subscription: they text Dingo
-  `login claude`, `login codex` or `login agy`, in the group (with a tag) or directly. `logout claude` deletes that login, and
+  `login claude`, `login codex` or `login agy`, in the group (with a tag) or directly,
+  and get the link in their direct chat. `logout claude` deletes that login, and
   `accounts` shows theirs. Their number or address has to be the one they use in the group.
+- Someone who uses their own account can also set up their agents, by asking Dingo in their
+  direct chat: instructions in an `AGENTS.md` of their own, skills, and command line tools from
+  npm, bun or uv. Those are used for what they ask in every chat, and can't be changed from a
+  group. They are in `data/setups/`, stay when they log out, and go when you remove the person.
 - These, `stop` and `ping` are the only commands. The agent does everything else.
 - Owners with `full_access` can also ask for any of these in their own words in a direct
   message, for that chat, another chat by name, or every chat, and for the rest of the settings: who may

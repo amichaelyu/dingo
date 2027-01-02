@@ -70,6 +70,8 @@ type dingo struct {
 	client connect.Platform
 	locate func(handle string) ([]connect.Location, error) // nil if the connector can't, see where.go
 
+	direct func(handle string) (connect.Room, error) // the chat with someone; nil if the connector can't
+
 	finding sync.Mutex // guards lookup
 	lookup  *lookup    // the latest
 	inbox   chan incoming
@@ -191,6 +193,9 @@ func run(root, data string, known *people.People) error {
 	if link.Can("contacts") {
 		known.Contact, known.Later = link.Contact, d.spawn
 	}
+	if link.Can("direct") {
+		d.direct = link.Direct
+	}
 	if link.Can("locations") {
 		d.locate = link.Locate
 		if err := d.serveWhere(); err != nil {
@@ -294,8 +299,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		j.Talk = d.answers(msg, tagged)
 		j.Adds = !tagged && j.Talk == "" && d.addsOn(key, msg)
 	}
-	code := d.signInCode(sender, key, group, text)
-	if group && !tagged && code == nil && !j.Adds && j.Talk == "" && !d.inTalk(key, msg) {
+	code := d.signInCode(sender, group, text)
+	if group && !tagged && !j.Adds && j.Talk == "" && !d.inTalk(key, msg) {
 		return false
 	}
 	name, approved := d.people.Name(sender) // the name is looked up below
@@ -329,7 +334,6 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	}
 	if asked == nil && code != nil {
 		shown = "(a sign-in code)"
-		text = strings.TrimSpace(d.trigger.ReplaceAllString(text, " "))
 	}
 	if fresh {
 		d.mu.Lock()
@@ -631,6 +635,7 @@ func (d *dingo) command(verb, handle, name string) string {
 		// Also from the chats that `auth owner/name` let them use.
 		chats := d.removeMember(handle)
 		d.dropAllPersonal(handle)
+		d.dropSetup(handle)
 		if err = d.people.Remove(handle); chats > 0 {
 			err = nil
 		}
@@ -764,6 +769,15 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	if own := d.instructions(c.Dir); own != "" {
 		rules += "\n\nInstructions for this chat from {owner}. Follow them unless they conflict with the rules above:\n\n" + own
 	}
+	if personal {
+		var theirs string
+		if o.Own, theirs, err = d.setup(o.Account, name, group); err != nil {
+			log.Printf("opening someone's setup: %v", err)
+		} else {
+			o.Change = !group
+			rules = d.named(rules) + theirs // which isn't ours to fill in
+		}
+	}
 	tmp, err := d.work.TmpDir(c)
 	if err != nil {
 		log.Printf("temporary folder: %v", err)
@@ -782,7 +796,10 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		cancel()
 	}()
 	start := time.Now()
-	o.Rules, o.Home, o.Tmp, o.Stale = d.named(rules), d.work.HomeIn(c, who.Cmd, o.Account), tmp, last != "" && last != session
+	if !personal || o.Own == "" {
+		rules = d.named(rules)
+	}
+	o.Rules, o.Home, o.Tmp, o.Stale = rules, d.work.HomeIn(c, who.Cmd, o.Account), tmp, last != "" && last != session
 	for range maxSettles {
 		time.Sleep(d.settles)
 		if d.settles == 0 || len(d.takeIn(l, c, j)) == 0 {

@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"dingo/src/agents"
+	"dingo/src/connect"
 	"dingo/src/people"
 	"dingo/src/util"
 	"dingo/src/work"
 )
 
 // Anyone who may ask in a chat can sign in to agents of their own, by texting "login
-// claude", there or directly. What they ask then runs on their account and not the owner's, in the
+// claude", there or directly. The sign-in itself is always in their direct chat. What they ask then runs on their account and not the owner's, in the
 // same sandbox. Of the owner's accounts they only get the one that a group uses for its
 // usual agent, and only in that group: for another agent, and in a direct chat, they need
 // their own. The owner picks accounts per chat instead, see accounts.go.
@@ -132,6 +133,11 @@ func (d *dingo) personal(j *job, verb string, a *agents.Agent) {
 	sender := people.HandleKey(j.Msg.Sender)
 	switch verb {
 	case "login":
+		if j.Msg.Chat.Group {
+			if j = d.toDirect(j, a); j == nil {
+				return
+			}
+		}
 		d.signIn(j, a, personalID(sender), "")
 	case "logout":
 		if d.personalAccount(sender, a.Cmd) == "" {
@@ -200,18 +206,27 @@ func (d *dingo) signedInPersonally(j *job, a *agents.Agent) string {
 	return "You're in. 🐾 What you ask me uses your own " + a.Name + " account now. Text \"logout " + a.Cmd + "\" to delete the login."
 }
 
-// personalNotice adds what someone should know before they sign in. In a group everyone sees
-// the link and the code. Nobody else can use those to get at the login, but they could sign
-// in to an account of their own by mistake.
-func (d *dingo) personalNotice(j *job, text string) string {
-	if j.Msg.Chat.Group {
-		who := d.people.Called(people.HandleKey(j.Msg.Sender))
-		if who == "" {
-			who = "whoever just asked"
-		}
-		text = "This is only for " + who + ".\n\n" + strings.Replace(text, "then text me the code it gives you", "then send the code it gives you here", 1)
+// personalNotice is what someone should know before they sign in.
+func (d *dingo) personalNotice() string {
+	return "\n\nYour login will be stored on " + d.boss() + "'s Mac, and what you ask me counts towards your plan."
+}
+
+// toDirect moves a sign-in that someone asked for in a group to their direct chat, or
+// returns nil. In the group others would see the link and code, and could use them by mistake.
+func (d *dingo) toDirect(j *job, a *agents.Agent) *job {
+	login := "\"login " + a.Cmd + "\""
+	if d.direct == nil {
+		d.answer(j, "Text me "+login+" directly, and I'll send you the link there. 🐾")
+		return nil
 	}
-	return text + "\n\nYour login will be stored on " + d.boss() + "'s Mac, and what you ask me counts towards your plan."
+	to, err := d.direct(people.HandleKey(j.Msg.Sender))
+	if err != nil {
+		log.Printf("finding someone's direct chat: %v", err)
+		d.answer(j, "I can't start a chat with you. Text me "+login+" directly, and I'll send you the link there. 🐾")
+		return nil
+	}
+	d.answer(j, "I'll text you directly to sign in. 🐾 If nothing comes, text me "+login+" there.")
+	return &job{At: time.Now(), Msg: connect.Message{ID: j.Msg.ID + " direct", Chat: to, Sender: j.Msg.Sender, Sent: j.Msg.Sent}}
 }
 
 // personalUsers lists who has an account of their own, for the owner.

@@ -272,6 +272,18 @@ func (c *connector) Send(o Outgoing) (string, error) {
 	return e.ID, err
 }
 
+// Direct returns the direct chat with someone, who may never have written to Dingo.
+func (c *connector) Direct(handle string) (Room, error) {
+	e, err := c.call(request{Type: "direct", Contact: handle}, time.Minute)
+	if err == nil && (e.Chat == nil || e.Chat.ID == "") {
+		err = errors.New("the connector didn't say which chat")
+	}
+	if err != nil {
+		return Room{}, err
+	}
+	return *e.Chat, nil
+}
+
 func (c *connector) Edits() bool { return c.Can("edits") }
 
 func (c *connector) Edit(id string, o Outgoing) error {
