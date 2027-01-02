@@ -368,7 +368,8 @@ func TestIgnoresStrangersRepeatsAndOldMessages(t *testing.T) {
 
 func TestAllowAddsToContacts(t *testing.T) {
 	r := newRig(t)
-	has(t, r.dm(owner, "ALLOW "+robin+" Robin F"), "Robin F is approved")
+	has(t, r.command(parseCommand("ALLOW "+robin+" Robin F")), "Robin F is approved")
+	r.wg.Wait()
 	if r.contacts[robin] != "Robin F" {
 		t.Fatalf("contacts: %v", r.contacts)
 	}
@@ -378,7 +379,7 @@ func TestAllowAddsToContacts(t *testing.T) {
 	if _, ok := r.people.Name(sam); ok {
 		t.Fatal("a non-owner approved someone")
 	}
-	has(t, r.dm(owner, "remove "+robin), "Removed")
+	has(t, r.command(parseCommand("remove "+robin)), "Removed")
 	if got := r.dm(robin, "ping"); got != "" {
 		t.Fatalf("answered after removal: %q", got)
 	}
@@ -386,7 +387,7 @@ func TestAllowAddsToContacts(t *testing.T) {
 
 func TestAuthEveryone(t *testing.T) {
 	r := newRig(t)
-	r.dm(owner, "allow "+robin+" Robin")
+	r.command(parseCommand("allow " + robin + " Robin"))
 	has(t, r.group("G", "Web", robin, "@dingo auth"), "only Alex")
 	if _, ok := r.people.Name(sam); ok {
 		t.Fatal("a non-owner used auth")
@@ -534,8 +535,8 @@ func TestFolderPerChat(t *testing.T) {
 	r.group("H", "my web", owner, "@dingo hello")
 	unnamed := r.groupMsg("I", "", owner, "@dingo hello")
 	unnamed.Chat.Title = ""
-	r.dm(owner, "allow "+robin+" Robin")
-	r.dm(owner, "allow "+sam+" Sam")
+	r.command(parseCommand("allow " + robin + " Robin"))
+	r.command(parseCommand("allow " + sam + " Sam"))
 	r.deliver(unnamed)
 	want := []string{"Alex", "My Web", "my web 2", "Alex, Robin, Sam"}
 	for i, w := range want {
@@ -596,9 +597,9 @@ func TestRenameIsNoticedFromTheNextMessage(t *testing.T) {
 
 func TestPersonRenameMovesTheirFolder(t *testing.T) {
 	r := newRig(t)
-	r.dm(owner, "allow "+robin+" Nik")
+	r.command(parseCommand("allow " + robin + " Nik"))
 	r.dm(robin, "hello")
-	r.dm(owner, "allow "+robin+" Robin")
+	r.command(parseCommand("allow " + robin + " Robin"))
 	r.dm(robin, "hello")
 	if got := filepath.Base(r.calls[1].dir); got != "Robin" || util.Exists(filepath.Join(r.work.Ws, "Nik")) {
 		t.Fatalf("ran in %q", got)
@@ -692,12 +693,12 @@ func TestRemoveCoversEveryChat(t *testing.T) {
 	r.group("A", "A", owner, "@dingo auth "+secret)
 	r.group("B", "B", owner, "@dingo auth "+secret)
 	has(t, r.group("B", "B", sam, "@dingo ping"), "G'day")
-	has(t, r.dm(owner, "remove "+sam), "Removed everywhere")
+	has(t, r.command(parseCommand("remove "+sam)), "Removed everywhere")
 	if got := r.group("A", "A", sam, "@dingo ping") + r.group("B", "B", sam, "@dingo ping"); got != "" {
 		t.Fatalf("still answered: %q", got)
 	}
 	has(t, r.group("A", "A", robin, "@dingo ping"), "G'day")
-	has(t, r.dm(owner, "remove "+sam), "isn't approved")
+	has(t, r.command(parseCommand("remove "+sam)), "isn't approved")
 }
 
 func TestRestartPicksUpUnansweredMessages(t *testing.T) {
@@ -942,7 +943,7 @@ func TestGuideIsOnlyForFullAccess(t *testing.T) {
 func TestFullAccessIsForDirectMessagesFromThatNumber(t *testing.T) {
 	r := newRig(t)
 	r.full[owner] = true
-	r.dm(owner, "allow "+robin+" Robin")
+	r.command(parseCommand("allow " + robin + " Robin"))
 	r.group("A", "Web", owner, "@dingo auth "+site)
 	r.dm(owner, "do anything")
 	r.dm(robin, "do anything")

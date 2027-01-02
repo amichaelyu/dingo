@@ -30,7 +30,7 @@ func TestAsksForNamesUntilGiven(t *testing.T) {
 	r.answering("one", "Changed.\nCOMMIT: New page")
 	r.group("G", "Web", robin, "@dingo change it")
 	has(t, r.hub(site, "log", "-1", "--format=%B", "new-page"), "Requested-by: Robin")
-	has(t, r.dm(owner, "name "+robin+" Robin K"), "call them Robin K")
+	has(t, r.command(parseCommand("name "+robin+" Robin K")), "call them Robin K")
 	if _, approved := r.people.Name(robin); approved || r.people.Called(robin) != "Robin K" {
 		t.Errorf("called %q, approved %t", r.people.Called(robin), approved)
 	}

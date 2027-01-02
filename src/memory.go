@@ -596,7 +596,7 @@ func (d *dingo) forgetDetail(c *work.Chat, n int) string {
 		}
 		return "Forgotten: " + unlinked(gone)
 	}
-	return "I don't have a number " + strconv.Itoa(n) + ". Text \"memory\" to see the list."
+	return "I don't have a number " + strconv.Itoa(n) + ". Ask me what I remember to see the list."
 }
 
 // unlinked is for texts, where links between the files lead nowhere.
@@ -616,13 +616,6 @@ func unlinked(s string) string {
 	return fileLink.ReplaceAllString(s, "$1")
 }
 
-// hasTopic reports whether "memory" and a word asks for a topic, and not for something else.
-func (d *dingo) hasTopic(key, word string) bool {
-	word = strings.ToLower(word)
-	dir := d.dir(key)
-	return word == "" || dir != "" && isTopic(word) && util.Exists(filepath.Join(d.work.Chats, dir, "memory", word+".md"))
-}
-
 // showMemory answers "memory", and "memory launch" for one topic.
 func (d *dingo) showMemory(c *work.Chat, only string) string {
 	m, err := d.memory(c)
@@ -631,7 +624,7 @@ func (d *dingo) showMemory(c *work.Chat, only string) string {
 	}
 	only = strings.ToLower(only)
 	if only != "" && m.pages[only] == nil {
-		return "I don't have a topic \"" + only + "\". Text \"memory\" to see what I have."
+		return "I don't have a topic \"" + only + "\". Ask me what I remember to see what I have."
 	}
 	all := m.pages[""]
 	n := len(all.details()) + 1
@@ -649,7 +642,7 @@ func (d *dingo) showMemory(c *work.Chat, only string) string {
 		count := len(p.details())
 		shown := "**" + topic + "**\n" + unlinked(p.numbered(topic, n))
 		if topic == only {
-			return "What I remember about " + shown + "\n\nText \"forget\" and a number to remove one."
+			return "What I remember about " + shown + "\n\nTell me which to forget, by number or in your own words."
 		}
 		full = append(full, shown)
 		line := "**" + topic + "**"
@@ -665,7 +658,7 @@ func (d *dingo) showMemory(c *work.Chat, only string) string {
 	text, hint := strings.TrimSpace(first+"\n\n"+strings.Join(full, "\n\n")), ""
 	if len(full) > 0 && len(text) > shownAtMax {
 		text = strings.TrimSpace(first + "\n\nMore by topic:\n" + strings.Join(short, "\n"))
-		hint = ", or \"memory\" and a topic to see it"
+		hint = " Ask about a topic to see it."
 	}
-	return "What I remember about this chat:\n\n" + text + "\n\nText \"forget 1\" to remove one" + hint + "."
+	return "What I remember about this chat:\n\n" + text + "\n\nTell me which to forget, by number or in your own words." + hint
 }

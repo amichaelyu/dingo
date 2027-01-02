@@ -1,6 +1,7 @@
 package dingo
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -102,8 +103,18 @@ func (d *dingo) current(c *work.Chat, group bool) (key string) {
 	return key
 }
 
+// newSession is how an agent passes on that someone wants to start over.
+var newSession = regexp.MustCompile("(?m)^[ \\t`]*NEW SESSION[ \\t`]*$\\n?")
+
+func takeNewSession(answer string) (text string, asked bool) {
+	if !newSession.MatchString(answer) {
+		return answer, false
+	}
+	return strings.TrimSpace(newSession.ReplaceAllString(answer, "")), true
+}
+
 // startOver makes the next message in a chat start a new talk.
-func (d *dingo) startOver(key string, c *work.Chat, group bool) string {
+func (d *dingo) startOver(key string, c *work.Chat, group bool) {
 	if group {
 		for _, t := range c.Talks {
 			t.By = ""
@@ -113,7 +124,6 @@ func (d *dingo) startOver(key string, c *work.Chat, group bool) string {
 	}
 	c.NewBranch()
 	d.publish(key, c)
-	return "Fresh start. 🐾 What's next?"
 }
 
 // agentFor is the agent for a chat's new talks.
@@ -187,8 +197,8 @@ func (d *dingo) whichAgent(c *work.Chat) string {
 	if agents.All[c.Choice] == nil {
 		reply += ", the default"
 	}
-	if account := d.accountFor(c); account != "" && d.agentFor(c).Cmd == "claude" {
-		reply += ". Claude uses the account " + account + " here"
+	if a := d.agentFor(c); d.accountFor(c, a.Cmd) != "" {
+		reply += ". " + a.Name + " uses " + d.accountTitle(a.Cmd, d.accountFor(c, a.Cmd)) + " here"
 	}
 	return reply + ". Start a message with claude, codex or agy to pick one for a new session."
 }

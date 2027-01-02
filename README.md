@@ -45,17 +45,17 @@ agents: `claude`, `codex`, `agy`.
 - `@dingo fix the header` starts a session in a group, which everyone there shares.
   Tag Dingo again within two hours to go on, reply in a thread, or just answer its
   question.
-- A direct chat is one session that carries on. `new` starts over, anywhere.
+- A direct chat is one session that carries on. Ask for a new session to start over, anywhere.
   Claude and Codex use medium effort there.
 - Changes in a chat stay on one branch, with one preview link, until they are merged, someone
-  says `new` or the chat is quiet for a week.
+  asks for a new session or the chat is quiet for a week.
 - `@dingo merge` puts the latest preview on the main branch. Anyone who may ask for
   changes may do that.
 - Texts sent right after one another count as one request and get one answer. In a
   group only the first needs a tag.
 - Dingo notes down key details of each chat for later sessions, in `chats/<chat>/memory.md`
-  and, by topic, in the `memory/` folder next to it. `@dingo memory` shows them,
-  `@dingo memory launch` only those on one topic, and `@dingo forget 3` removes one.
+  and, by topic, in the `memory/` folder next to it. Ask what it
+  remembers to see them, and tell it what to forget.
   The files link to each other with `[[launch]]`, so the chat's folder opens as an Obsidian vault.
 - Replying to any message of an older session goes back to it.
 - 🐾 on a message means Dingo is on it, ✅ that it is done and ⚠️ that it failed. Of
@@ -65,14 +65,16 @@ agents: `claude`, `codex`, `agy`.
 - Owners: ask Dingo to update itself, in any words, in a direct message. It installs
   the latest version from `main`.
 - Owners: `@dingo codex` sets the chat's agent, `default codex` everyone's, and
-  `login codex` signs in. `signature off` and `signature on` say whether answers in the
-  chat end with the agent's name, `default signature off` does it for every chat.
-  `login claude work` signs in to another Claude account and calls it work, `account work`
-  uses it in the chat, `default account work` in every chat, and `accounts` lists them. `allow <number> <name>`, `remove <number>` and `list`
-  manage who may ask, `name <number> <name>` only says what to call someone; `auth owner/name` gives a group its own repo.
+  `auth owner/name` gives a group its own repo.
+- Owners: `login codex` signs in, or adds another Codex account once this Mac's own login
+  works, and calls it after the domain of its email. `login codex work` calls it work. `account codex work` uses it in the chat, `default account codex work` in every chat, and
+  `accounts` lists them with their emails. The same works with `claude` and `agy`. Ask Dingo to
+  rename one.
+- These, `stop` and `ping` are the only commands. The agent does everything else.
 - Owners with `full_access` can also ask for any of these in their own words in a direct
-  message, for that chat, another chat by name, or every chat: "turn the signature off in
-  Family". "What are my settings?" shows the defaults and what chats have set for themselves.
+  message, for that chat, another chat by name, or every chat, and for the rest of the settings: who may
+  ask, what to call someone, and whether answers end with the agent's name. "Turn the signature off in
+  Family", "let Sam on +15551234567 ask you things". "What are my settings?" shows the defaults and what chats have set for themselves.
 - They can also ask there for reminders and tasks: "remind me at 5 to call Sam", "every
   morning at 8 send me my day". See below.
 
@@ -88,7 +90,7 @@ agents in the sandbox.
 - Both can come once, at a time or after a while, or repeat: daily, on weekdays, on some days
   of the week, monthly, yearly or every few hours. Times are in the Mac's time zone, and stay
   the same on the clock when summer time starts or ends.
-- `reminders` lists them, and `cancel reminder 2` removes one, also if it is a task.
+- Ask what is set to see them, and say which to cancel or change.
 - If the Mac was asleep or Dingo wasn't running, what was missed comes once, as soon as it is
   back, and says that it is late.
 - There can be 30 at most. A reminder can repeat every 30 minutes and a task every hour, but
@@ -140,11 +142,13 @@ commands they run can do:
 - **Codex uses its own sandbox**, set to the same limits. With `full_access`, Dingo
   turns it off if the ChatGPT account allows that. Some workspaces don't, and then
   Codex can only change files in that chat's folder. There's nothing to set up.
-- **More Claude accounts** are kept in `data/accounts/`. An agent in the sandbox gets the part
+- **More accounts** are kept in `data/accounts/`. Claude in the sandbox gets the part
   of its chat's account that works for a few hours, as with this Mac's own login. In a
   `full_access` chat a named account has no claude.ai connectors, and one request can't
   run longer than the login lasts, which is at least four hours if Claude gives it that
   long. Claude Code's settings, MCP servers and conversations stay the same.
+  Each Codex and Antigravity account is a home folder of its own, which shares your settings
+  but not your conversations, so a session starts over when its account changes.
 - **It isn't a guarantee.** A malicious page or package could still get an agent to
   send out the files of that chat, so keep secrets out of its repos.
 

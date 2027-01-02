@@ -50,9 +50,11 @@ type state struct {
 	Seen  map[string]time.Time  `json:"seen"`
 	Chats map[string]*work.Chat `json:"chats"` // saved copies, never changed in place
 
-	Default  string `json:"default,omitempty"`  // agent for chats without their own choice
-	Account  string `json:"account,omitempty"`  // Claude account for those, or empty for this Mac's login
-	Unsigned bool   `json:"unsigned,omitempty"` // answers aren't signed, except in chats with their own setting
+	Default  string                       `json:"default,omitempty"`       // agent for chats without their own choice
+	Account  string                       `json:"account,omitempty"`       // Claude account for those, or empty for this Mac's login
+	Accounts map[string]string            `json:"accounts,omitempty"`      // the same for the other agents
+	Names    map[string]map[string]string `json:"account_names,omitempty"` // by agent and account, see accounts
+	Unsigned bool                         `json:"unsigned,omitempty"`      // answers aren't signed, except in chats with their own setting
 }
 
 type dingo struct {
@@ -358,10 +360,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	}
 	bare = strings.Trim(d.trigger.ReplaceAllString(bare, " "), " ,:.!?")
 	f := strings.Fields(bare)
-	verb, handle, who := parseCommand(text)
 	about, chosen := agentCommand(bare)
-	signing, forAll := signatureCommand(bare)
-	accounts, account := accountCommand(bare)
+	accounts, whose, account := accountCommand(bare)
 	var named *agents.Agent
 	if len(f) > 1 {
 		named = agents.Named(f[0])
@@ -369,6 +369,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	if named != nil || !d.follows(key, msg) {
 		d.mark(j, markSeen)
 	}
+	// Only what has to work without an agent is a command here. The rest goes to the
+	// agent, which can ask for it with a line in its answer, see settings.go.
 	switch {
 	case code != nil:
 		d.finish(j) // the sign-in replies, and the code shouldn't stay on disk
@@ -391,14 +393,12 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.useAgent(key, c, chosen))
 		})
-	case (signing != "" || accounts != "") && !owner:
+	case accounts != "" && !owner:
 		d.spawn(func() { d.answer(j, "Sorry mate, only "+d.boss()+" can change that. 🐾") })
-	case signing != "" && !forAll:
-		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.setSignature(key, c, signing)) })
 	case accounts == "use":
 		d.cut(key)
-		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.useAccount(key, c, account)) })
-	case (about != "" || forAll || accounts != "") && group:
+		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.useAccount(key, c, whose, account)) })
+	case (about != "" || accounts != "") && group:
 		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
 	case about == "default":
 		d.cut(key)
@@ -406,37 +406,14 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			c.Latest = ""
 			d.answer(j, d.setDefault(chosen))
 		})
-	case forAll:
-		d.spawn(func() { d.answer(j, d.setDefaultSignature(signing)) })
 	case about == "login":
-		d.spawn(func() { d.signIn(j, chosen, "") })
+		d.spawn(func() { d.signInAccount(j, chosen, "") })
 	case accounts == "default":
-		d.spawn(func() { d.answer(j, d.setDefaultAccount(account)) })
+		d.spawn(func() { d.answer(j, d.setDefaultAccount(whose, account)) })
 	case accounts == "login":
-		d.spawn(func() { d.signInAccount(j, account) })
+		d.spawn(func() { d.signInAccount(j, whose, account) })
 	case accounts == "list":
 		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.listAccounts(c)) })
-	case strings.EqualFold(bare, "new") || strings.EqualFold(bare, "new session"):
-		d.cut(key)
-		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.startOver(key, c, group)) })
-	case forgetText.MatchString(bare) || memoryText.MatchString(bare) && d.hasTopic(key, memoryText.FindStringSubmatch(bare)[1]):
-		d.enqueue(key, func(c *work.Chat) {
-			if err := d.place(c, msg.Chat, name); err != nil {
-				log.Printf("chat folder: %v", err)
-				d.fail(j, failed)
-				return
-			}
-			if m := forgetText.FindStringSubmatch(bare); m != nil {
-				n, _ := strconv.Atoi(m[1])
-				d.answer(j, d.forgetDetail(c, n))
-				return
-			}
-			d.answer(j, d.showMemory(c, memoryText.FindStringSubmatch(bare)[1]))
-		})
-	case d.mayTime(sender, group) && timersText.MatchString(bare):
-		d.spawn(func() { d.answer(j, d.timerCommand(key, bare)) })
-	case d.locate != nil && d.mayTime(sender, group) && whereText.MatchString(bare):
-		d.spawn(func() { d.answer(j, d.whereAnswer(msg.Chat)) })
 	case strings.EqualFold(bare, "stop"):
 		d.mu.Lock()
 		var cancel context.CancelFunc
@@ -465,8 +442,6 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.auth(key, c, group, slices.Clone(msg.Chat.Members), f))
 		})
-	case owner && !group && verb != "":
-		d.spawn(func() { d.answer(j, d.command(verb, handle, who)) })
 	default:
 		if fresh && d.locate != nil && d.mayTime(sender, group) && whereHint.MatchString(text) {
 			d.findPlace()
@@ -603,7 +578,7 @@ func (d *dingo) auth(chatKey string, c *work.Chat, group bool, handles, f []stri
 
 var command = regexp.MustCompile(`(?is)^(allow|remove|name)\s+(\S+@\S+|\+?[\d(][\d\s().-]*\d)(?:[\s,:]+(.*))?$`)
 
-// parseCommand recognizes the owner's texts: allow, remove and list. Numbers
+// parseCommand recognizes the settings about people: allow, remove, name and list. Numbers
 // may be written with spaces and brackets, and US ones without +1.
 func parseCommand(text string) (verb, handle, name string) {
 	if strings.EqualFold(text, "list") {
@@ -687,15 +662,13 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	}
 	c.Used, c.Full = time.Now(), full
 	o := agents.Options{Full: full, Agent: who}
-	if who.Cmd == "claude" {
-		if account := d.accountFor(c); account != t.Account {
-			if err := d.work.SwitchAccount(c, t, account); err != nil {
-				log.Printf("starting a new session: %v", err)
-				t.ID, t.Notes = "", ""
-			}
+	if account := d.accountFor(c, who.Cmd); account != t.Account {
+		if err := d.work.SwitchAccount(c, t, account); err != nil {
+			log.Printf("starting a new session: %v", err)
+			t.ID, t.Notes = "", ""
 		}
-		o.Account, o.Switch = t.Account, t.Account != "" || t.Moved
 	}
+	o.Account, o.Switch = t.Account, who.Cmd == "claude" && (t.Account != "" || t.Moved)
 	d.publish(key, c)
 
 	if !full {
@@ -834,6 +807,8 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		}
 	}
 	reply, previews := got.Text(), got.Links()
+	reply, renew := takeNewSession(reply)
+	renew = renew && err == nil && j.Timer == 0
 	update := false
 	var later []func(*job)
 	if mayChange && err == nil {
@@ -859,6 +834,9 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	stopRemark()
 	c.Last, t.Used = time.Now(), time.Now()
 	j.At = time.Now() // sending the answer is retried for a day from now
+	if renew {
+		d.startOver(key, c, j.Msg.Chat.Group)
+	}
 	d.publish(key, c)
 	log.Printf("finished %s's request with %s in %s", name, who.Name, time.Since(start).Round(time.Second))
 	if err != nil {
@@ -874,13 +852,23 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 			reply = "Crikey, " + who.Name + " couldn't do that."
 			var said agents.Error
 			if errors.As(err, &said) {
-				reply += " It said: " + util.Short(said.Text, 300)
+				text := said.Text
+				if o.Account != "" { // by its id
+					text = strings.Replace(text, strconv.Quote(o.Account), d.accountTitle(who.Cmd, o.Account), 1)
+					text = strings.Replace(text, " account the account ", " account ", 1)
+				}
+				reply += " It said: " + util.Short(text, 300)
 			}
 			if j.Timer == 0 {
 				reply += "\n\nTo try another agent, start a new message with claude, codex or agy."
 			}
 			if from := people.HandleKey(j.Msg.Sender); d.owners[from] || d.full[from] {
-				reply += " If it's signed out, text me \"" + strings.TrimSpace("login "+who.Cmd+" "+o.Account) + "\" directly."
+				called := ""
+				if o.Account != "" {
+					_, names := d.accounts(who.Cmd)
+					called = names[o.Account]
+				}
+				reply += " If it's signed out, text me \"" + strings.TrimSpace("login "+who.Cmd+" "+called) + "\" directly."
 			}
 		}
 		if held != "" {
@@ -921,7 +909,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	if from := people.HandleKey(j.Msg.Sender); err == nil && !texts.Asks(reply) && !d.owners[from] && !d.full[from] && d.people.Called(from) == "" {
 		question = "\n\n" + askForName
 	}
-	if j.Msg.Chat.Group && err == nil && (question != "" || texts.Asks(reply)) {
+	if j.Msg.Chat.Group && err == nil && !renew && (question != "" || texts.Asks(reply)) {
 		d.mu.Lock()
 		d.asked[key] = askedBy{talk: session, to: people.HandleKey(j.Msg.Sender), at: time.Now()}
 		d.mu.Unlock()

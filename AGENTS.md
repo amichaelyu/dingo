@@ -9,6 +9,10 @@
   together with `src/connect/connector.go`, and raise `protocol` if old connectors would break.
 - `src/agents/sandbox.sb` is what keeps people's requests off the Mac. After a change, check
   that the home folder, `/tmp`, localhost and the local network are still refused.
+- **Don't add hard-coded commands.** What people text goes to the agent, which works out what
+  they mean. If it can't do something by itself, give it a line to end its answer with, as in
+  `src/settings.go`, and say so in its rules. The only texts Dingo answers itself are `stop`,
+  `ping`, `auth`, `unauth` and the ones about agents and accounts.
 - Mail comes from anyone, so the Claude that reads it gets no tools, and its answer only ever
   goes out as text: keep both that way. Claude Code also reads files that a prompt names with
   an `@`, even without tools: `ask` turns that off, and `src/mail.go` writes the `@` another way.

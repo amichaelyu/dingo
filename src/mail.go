@@ -326,7 +326,7 @@ func (d *dingo) readMail(s mailState, mails []mail) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	answer, _, err := d.work.Ask(ctx, empty, prompt, "", agents.Options{Agent: agents.All["claude"], Closed: true, Think: "low",
-		Rules: d.named(mailRules), Home: home, Tmp: tmp, Account: d.accountFor(d.mailChat(s))})
+		Rules: d.named(mailRules), Home: home, Tmp: tmp, Account: d.accountFor(d.mailChat(s), "claude")})
 	return answer, err
 }
 

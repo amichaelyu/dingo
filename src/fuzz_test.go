@@ -47,6 +47,8 @@ func FuzzConversation(f *testing.F) {
 			switch {
 			case strings.HasSuffix(prompt, "ask"):
 				return "Which?", resume, nil
+			case strings.HasSuffix(prompt, "new"):
+				return "Fresh start.\nNEW SESSION", resume, nil
 			case strings.HasSuffix(prompt, "fail"):
 				return "", "", errors.New("failed")
 			case strings.HasSuffix(prompt, "split"):

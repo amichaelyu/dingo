@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,8 +20,9 @@ import (
 	"dingo/src/util"
 )
 
-// Besides this Mac's own login, Claude can have named accounts. Each is a folder
-// in data/accounts/ that only Dingo uses: it signs in there and renews the login.
+// Besides this Mac's own login, each agent can have named accounts. Each is a folder
+// in data/accounts/ that only Dingo uses. What follows is about Claude's; the others
+// are in homed.go. Dingo signs in there and renews the login.
 // Requests get no more than the part that works for a few hours: in the sandbox
 // as a pass, see pass.go, and with full access through a pipe, so that the
 // owner's settings, MCP servers and conversations stay as they are. Never put it
@@ -32,16 +34,50 @@ const fullMargin = 4 * time.Hour
 
 var accountName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,19}$`)
 
-// AccountName reports whether an account can be called this.
-func AccountName(s string) bool { return accountName.MatchString(s) && s != "default" && s != "mac" }
+// AccountName reports whether an account can be called this. Texts can't tell one named
+// after an agent from the agent.
+func AccountName(s string) bool {
+	return accountName.MatchString(s) && s != "default" && s != "mac" && agents.Named(s) == nil
+}
 
-func (w *Worker) accountDir(name string) string { return filepath.Join(w.Accounts, name) }
+// accountDir is an account's folder. Claude's were there first, so they have no folder of
+// their own around them.
+func (w *Worker) accountDir(agent, name string) string {
+	if agent == "claude" {
+		return filepath.Join(w.Accounts, name)
+	}
+	return filepath.Join(w.Accounts, agent, name)
+}
 
-// AccountNames lists the named accounts.
-func (w *Worker) AccountNames() (names []string) {
-	files, _ := filepath.Glob(passPath(w.accountDir("*")))
-	for _, f := range files {
-		if name := filepath.Base(filepath.Dir(f)); AccountName(name) {
+// AccountOf is the account that the owner chose for this chat, "mac" for this Mac's
+// login, or empty.
+func (c *Chat) AccountOf(agent string) string {
+	if agent == "claude" {
+		return c.Account
+	}
+	return c.Accounts[agent]
+}
+
+func (c *Chat) SetAccount(agent, name string) {
+	if agent == "claude" {
+		c.Account = name
+		return
+	}
+	all := maps.Clone(c.Accounts) // saved copies share it
+	if all == nil {
+		all = map[string]string{}
+	}
+	if all[agent] = name; name == "" {
+		delete(all, agent)
+	}
+	c.Accounts = all
+}
+
+// AccountNames lists an agent's named accounts.
+func (w *Worker) AccountNames(agent string) (names []string) {
+	dirs, _ := filepath.Glob(w.accountDir(agent, "*"))
+	for _, dir := range dirs {
+		if name := filepath.Base(dir); AccountName(name) && hasLogin(agent, dir) {
 			names = append(names, name)
 		}
 	}
@@ -50,12 +86,15 @@ func (w *Worker) AccountNames() (names []string) {
 }
 
 // HasAccount reports whether a named account is signed in, as far as its file says.
-func (w *Worker) HasAccount(name string) bool {
+func (w *Worker) HasAccount(agent, name string) bool {
+	if agent != "claude" {
+		return AccountName(name) && hasLogin(agent, w.accountDir(agent, name))
+	}
 	_, _, err := w.readAccount(name)
 	return err == nil
 }
 
-// AccountWorks reports whether a named account has a login that works, and
+// AccountWorks reports whether a named Claude account has a login that works, and
 // renews it if that is due.
 func (w *Worker) AccountWorks(ctx context.Context, name string) bool {
 	w.passes.Lock()
@@ -69,7 +108,7 @@ func (w *Worker) readAccount(name string) (l login, raw []byte, err error) {
 	if !AccountName(name) {
 		return l, nil, gone
 	}
-	raw, err = os.ReadFile(passPath(w.accountDir(name)))
+	raw, err = os.ReadFile(passPath(w.accountDir("claude", name)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return l, nil, gone
 	} else if err != nil {
@@ -101,7 +140,7 @@ func (w *Worker) accountLogin(ctx context.Context, name string, margin time.Dura
 	if time.Until(old.until) <= passMargin {
 		return old, agents.Error{Text: fmt.Sprintf("The login of the Claude account %q has run out", name)}
 	}
-	return old, util.WriteFile(passPath(w.accountDir(name)), raw)
+	return old, util.WriteFile(passPath(w.accountDir("claude", name)), raw)
 }
 
 // renewAccount has Claude renew an account's login. It only does so for one that
@@ -118,7 +157,7 @@ func (w *Worker) renewAccount(ctx context.Context, name string, raw []byte) erro
 	if err != nil {
 		return err
 	}
-	if err := util.WriteFile(passPath(w.accountDir(name)), b); err != nil {
+	if err := util.WriteFile(passPath(w.accountDir("claude", name)), b); err != nil {
 		return err
 	}
 	tmp, err := os.MkdirTemp("", "dingo-login-")
@@ -128,7 +167,7 @@ func (w *Worker) renewAccount(ctx context.Context, name string, raw []byte) erro
 	defer os.RemoveAll(tmp)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd, err := w.AccountCommand(ctx, name, tmp, renewArgs...)
+	cmd, err := w.AccountCommand(ctx, agents.All["claude"], name, tmp, renewArgs...)
 	if err != nil {
 		return err
 	}
@@ -141,17 +180,18 @@ echo "security: SecKeychainItemCreateFromContent (<default>): User interaction i
 exit 36
 `
 
-// AccountCommand prepares a command that signs in to an account or renews it. tmp
+// AccountCommand prepares a command that signs in to an agent's account or renews it. tmp
 // is an empty folder for it. The login stays out of the Keychain.
-func (w *Worker) AccountCommand(ctx context.Context, name, tmp string, args ...string) (*exec.Cmd, error) {
+func (w *Worker) AccountCommand(ctx context.Context, a *agents.Agent, name, tmp string, args ...string) (*exec.Cmd, error) {
 	if !AccountName(name) {
 		return nil, errors.New("not a name for an account")
 	}
-	cli, err := agents.Path(agents.All["claude"])
+	cli, err := agents.Path(a)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(w.accountDir(name), 0o700); err != nil {
+	dir := w.accountDir(a.Cmd, name)
+	if err := w.openAccount(a.Cmd, dir); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "security"), []byte(noKeychain), 0o700); err != nil {
@@ -161,7 +201,15 @@ func (w *Worker) AccountCommand(ctx context.Context, name, tmp string, args ...s
 	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", append([]string{"-p", profile, cli}, args...)...)
 	cmd.Dir = tmp
 	cmd.Env = []string{"PATH=" + tmp + ":/usr/bin:/bin", "HOME=" + tmp, "TMPDIR=" + tmp, "USER=" + os.Getenv("USER"), "LANG=en_US.UTF-8",
-		"CLAUDE_CONFIG_DIR=" + w.accountDir(name), "DISABLE_AUTOUPDATER=1"}
+		"DISABLE_AUTOUPDATER=1", "AGY_CLI_DISABLE_AUTO_UPDATE=true"}
+	switch a.Cmd {
+	case "claude":
+		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+dir)
+	case "codex":
+		cmd.Env = append(cmd.Env, "CODEX_HOME="+dir)
+	case "agy":
+		cmd.Env = append(cmd.Env, "HOME="+dir) // the last one counts
+	}
 	cmd.WaitDelay = 5 * time.Second
 	return cmd, nil
 }
@@ -200,9 +248,15 @@ func (w *Worker) accountToken(ctx context.Context, name string) (string, error) 
 }
 
 // SwitchAccount has a session carry on with another account, or with this Mac's
-// login if it is empty. In the sandbox each account has its own home, and the
-// conversation moves there.
+// login if it is empty. In the sandbox each Claude account has its own home, and the
+// conversation moves there. The other agents start over, as their accounts can't read
+// each other's conversations.
 func (w *Worker) SwitchAccount(c *Chat, t *Talk, account string) error {
+	if t.Agent != "claude" {
+		t.Account, t.Moved = account, t.Moved || t.ID != ""
+		t.ID, t.Notes, t.Timers = "", "", ""
+		return nil
+	}
 	from, to := w.projectsOf(c, t), ""
 	t.Account, t.Moved = account, t.Moved || t.ID != ""
 	if to = w.projectsOf(c, t); t.ID == "" || from == to {

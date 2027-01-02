@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -134,7 +135,7 @@ func (w *Worker) givePass(ctx context.Context, home, account string) error {
 	return nil
 }
 
-// AskHere runs one request on this Mac's logins, or a named Claude account.
+// AskHere runs one request on this Mac's logins, or a named account.
 func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agents.Options) (text, id string, err error) {
 	if o.Agent.Cmd == "claude" && !o.Full {
 		if err := w.givePass(ctx, o.Home, o.Account); err != nil {
@@ -150,7 +151,12 @@ func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agen
 		}
 	}
 	if o.Agent.Cmd == "agy" && !o.Full {
-		if err := w.giveAgyLogin(ctx, o.Home); err != nil {
+		if err := w.giveAgyLogin(ctx, o.Home, o.Account); err != nil {
+			return "", "", err
+		}
+	}
+	if o.Agent.Cmd != "claude" && o.Account != "" {
+		if o.Env, err = w.accountEnv(o.Agent, o.Account, o.Full); err != nil {
 			return "", "", err
 		}
 	}
@@ -194,24 +200,30 @@ func (w *Worker) agyLogin(ctx context.Context) ([]byte, error) {
 	return login, nil
 }
 
-// giveAgyLogin puts this Mac's Antigravity login in home, where it looks for it
+// giveAgyLogin puts an Antigravity login, this Mac's or a named account's, in home, where it looks for it
 // under another name. It renews that copy itself, so it is only replaced after a
 // new sign-in.
-func (w *Worker) giveAgyLogin(ctx context.Context, home string) error {
+func (w *Worker) giveAgyLogin(ctx context.Context, home, account string) error {
 	w.passes.Lock()
 	defer w.passes.Unlock()
-	login, err := w.agyLogin(ctx)
+	var login []byte
+	var err error
+	if account != "" {
+		login, err = w.agyAccountLogin(account)
+	} else {
+		login, err = w.agyLogin(ctx)
+	}
 	if err != nil {
 		return err
 	}
 	to := filepath.Join(home, agents.AgyFolder, "antigravity-oauth-token")
 	from := filepath.Join(home, "copied-from")
 	last, _ := os.ReadFile(from)
-	account, err := agyAccount(login)
+	id, err := agyAccount(login)
 	if err != nil {
 		return err
 	}
-	if util.Exists(to) && string(last) == account {
+	if util.Exists(to) && string(last) == id {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
@@ -220,7 +232,11 @@ func (w *Worker) giveAgyLogin(ctx context.Context, home string) error {
 	if err := util.WriteFile(to, login); err != nil {
 		return err
 	}
-	return util.WriteFile(from, []byte(account))
+	// Antigravity makes this one from the other and then prefers it, so an old one has to go.
+	if err := os.Remove(to + "-unified"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return util.WriteFile(from, []byte(id))
 }
 
 // agyAccount tells sign-ins apart. The rest of a login changes as it is renewed.

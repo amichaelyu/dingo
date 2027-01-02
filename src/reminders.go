@@ -328,7 +328,7 @@ func (d *dingo) cancelTimer(key string, n int) string {
 	defer d.clock.Unlock()
 	i := slices.IndexFunc(d.timers.Set, func(t timer) bool { return t.N == n && t.Room.ID == key })
 	if i < 0 {
-		return "I don't have a reminder " + strconv.Itoa(n) + ". Text \"reminders\" to see the list."
+		return "I don't have a reminder " + strconv.Itoa(n) + ". Ask for your reminders to see the list."
 	}
 	next, gone := d.timers, d.timers.Set[i]
 	next.Set = slices.Delete(slices.Clone(next.Set), i, i+1)
@@ -348,7 +348,7 @@ func (d *dingo) timerCommand(key, text string) string {
 	if list == "" {
 		return "No reminders or tasks are set. 🐾 Ask me for one, like \"remind me at 5 to call Sam\"."
 	}
-	return "Your reminders and tasks:\n\n" + list + "\n\nText \"cancel reminder\" and a number to remove one."
+	return "Your reminders and tasks:\n\n" + list + "\n\nTell me which to cancel or change."
 }
 
 // listTimers lists a chat's timers, the next one first.

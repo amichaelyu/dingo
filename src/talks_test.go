@@ -81,7 +81,11 @@ func TestADirectChatIsOneConversation(t *testing.T) {
 		t.Fatalf("answered under %q", r.out.thread)
 	}
 	r.want("after going back", r.msg(owner, "more"), "S1")
-	has(t, r.dm(owner, "new"), "Fresh start")
+	r.edit = func(string) string { return "Fresh start.\nNEW SESSION" }
+	if got := r.dm(owner, "new"); !strings.HasPrefix(got, "Fresh start.") || strings.Contains(got, "SESSION") {
+		t.Fatalf("new: sent %q", got)
+	}
+	r.edit = nil
 	r.want("after new", r.msg(owner, "hello"), "S3")
 }
 
@@ -103,7 +107,9 @@ func TestGroupSessions(t *testing.T) {
 	r.want("in the thread, by someone else", inThread(first, g(sam, "and red")), "S1")
 	r.want("chatter", g(robin, "lol"), "")
 	r.want("a thread Dingo isn't in", inThread(g(sam, "x"), g(robin, "y")), "")
+	r.edit = func(string) string { return "Fresh start. What's next?\nNEW SESSION" }
 	r.deliver(g(robin, "@dingo new"))
+	r.edit = nil
 	r.want("after new", g(robin, "@dingo hi"), "S2")
 	for _, l := range r.lanes {
 		for _, x := range l.c.Talks {
@@ -277,10 +283,10 @@ func TestStuckContactsHoldNothingUp(t *testing.T) {
 		return false, errors.New("killed")
 	}
 	r.handleMsg(r.groupMsg("G", "Web", owner, "@dingo auth"))
-	r.handleMsg(r.msg(owner, "allow "+robin+" Robin"))
-	eventually(t, "the replies", func() bool { return len(r.sent()) == 2 })
+	r.command(parseCommand("allow " + robin + " Robin"))
+	eventually(t, "the reply", func() bool { return len(r.sent()) == 1 })
 	r.handleMsg(r.msg(robin, "ping"))
-	eventually(t, "an answer to someone else", func() bool { return len(r.sent()) == 3 })
+	eventually(t, "an answer to someone else", func() bool { return len(r.sent()) == 2 })
 	close(stuck)
 	r.wg.Wait()
 	if tries != 2 { // one per request: the rest are skipped after a failure

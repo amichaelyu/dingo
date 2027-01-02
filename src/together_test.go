@@ -96,16 +96,16 @@ func TestWhatStaysSeparate(t *testing.T) {
 		}
 	}
 
-	r, started, open := gated(t) // "new" in between
+	r, started, open := gated(t) // a command in between
 	r.handleMsg(r.msg(owner, "do this"))
 	<-started
-	r.handleMsg(r.msg(owner, "new"))
+	r.handleMsg(r.msg(owner, "use codex"))
 	r.handleMsg(r.msg(owner, "something else"))
 	open <- true
 	open <- true
 	r.wg.Wait()
 	if len(r.sent()) != 3 || r.calls[1].resume == r.calls[0].resume {
-		t.Errorf("new: sent %q", r.sent())
+		t.Errorf("a command: sent %q", r.sent())
 	}
 
 	r, started, open = gated(t) // two people in a group

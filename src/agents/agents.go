@@ -398,6 +398,9 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 			defer done()
 		}
 	}
+	if len(o.Env) > 0 {
+		cmd.Env = append(cmd.Environ(), o.Env...) // the last one counts
+	}
 	cmd.WaitDelay = 10 * time.Second
 	if o.Full {
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) } // it then stops its commands
@@ -559,9 +562,10 @@ type Options struct {
 	Memory string   // folder that it may read, with what the chat's memory has by topic, or empty
 	Stale  bool     // another talk has worked in the folder since this one did
 
-	Account string // the Claude account to use, or empty for this Mac's login
-	Token   string // its token, for a request with full access
-	Switch  bool   // the conversation may have begun on another account
+	Env     []string // more for the agent's environment
+	Account string   // the account to use, or empty for this Mac's login
+	Token   string   // its token, for a request with full access
+	Switch  bool     // the conversation may have begun on another account
 }
 
 // PassToken gives Claude a token through a pipe. Call done once it has ended.

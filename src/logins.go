@@ -17,7 +17,7 @@ import (
 // Everything runs on the owner's subscriptions, with the logins of this Mac.
 // The sandbox can't use Claude's and Antigravity's where they are, so Dingo passes
 // them on, see work/pass.go. The owner signs in by texting "login" and an agent.
-// Claude can have more accounts, see accounts.go.
+// Each agent can have more accounts, see accounts.go.
 
 // pending is a sign-in that is waiting for the owner.
 type pending struct {
@@ -39,8 +39,9 @@ func (d *dingo) signInCode(text string) *pending {
 	return nil
 }
 
-// signIn signs in to an agent. account names a Claude account other than this Mac's login.
-func (d *dingo) signIn(j *job, a *agents.Agent, account string) {
+// signIn signs in to an agent. account is the id of one other than this Mac's login, and name
+// what to call it, or empty to go by its email.
+func (d *dingo) signIn(j *job, a *agents.Agent, account, name string) {
 	if _, err := agents.Path(a); err != nil {
 		log.Printf("signing in: %v", err)
 		d.answer(j, a.Name+" isn't installed on this Mac yet.")
@@ -49,14 +50,14 @@ func (d *dingo) signIn(j *job, a *agents.Agent, account string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	called, text := a.Name, "login "+a.Cmd
-	if account != "" {
-		called, text = a.Name+" as "+account, text+" "+account
+	if name != "" {
+		called, text = a.Name+" as "+name, text+" "+name
 	}
 	if account == "" && d.signedIn(ctx, a, "") { // a named one may be replaced
 		d.answer(j, "Already signed in to "+a.Name+", mate. 🐾")
 		return
 	}
-	err := d.runSignIn(ctx, cancel, j, a, account)
+	err := d.runSignIn(ctx, cancel, j, a, account, name)
 	if ctx.Err() == context.Canceled {
 		return // replaced by a newer one
 	}
@@ -64,8 +65,9 @@ func (d *dingo) signIn(j *job, a *agents.Agent, account string) {
 		err = errors.New("still not signed in")
 	}
 	reply := "You're in. 🐾 " + a.Name + " is ready to go."
-	if account != "" {
-		reply = "You're in. 🐾 Text \"account " + account + "\" in a chat to use it there, or \"default account " + account + "\" for every chat."
+	if account != "" && err == nil {
+		name = d.signedInAs(a, account, name)
+		reply = "You're in. 🐾 This " + a.Name + " account is called " + name + ". Text \"account " + a.Cmd + " " + name + "\" in a chat to use it there, or \"default account " + a.Cmd + " " + name + "\" for every chat."
 	}
 	if err != nil {
 		log.Printf("signing in to %s: %v", called, err)
@@ -108,7 +110,7 @@ func (d *dingo) loginCommand(ctx context.Context, a *agents.Agent, account strin
 	}
 	cleanup = func() { os.RemoveAll(work) }
 	if account != "" {
-		if cmd, err = d.work.AccountCommand(ctx, account, work, args...); err != nil {
+		if cmd, err = d.work.AccountCommand(ctx, a, account, work, args...); err != nil {
 			cleanup()
 			return nil, nil, err
 		}
@@ -120,7 +122,7 @@ func (d *dingo) loginCommand(ctx context.Context, a *agents.Agent, account strin
 	return cmd, cleanup, nil
 }
 
-func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job, a *agents.Agent, account string) error {
+func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job, a *agents.Agent, account, name string) error {
 	cmd, cleanup, err := d.loginCommand(ctx, a, account, a.Login)
 	if err != nil {
 		return err
@@ -160,7 +162,12 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 				if text := signInText(a, out); text != "" {
 					told = true
 					if account != "" { // the browser may still be signed in to another one
-						text = strings.Replace(text, "sign in,", "sign in with the account you want to call "+account+",", 1)
+						with := " with the account you want to add"
+						if name != "" {
+							with = " with the account you want to call " + name
+						}
+						text = strings.Replace(text, "sign in,", "sign in"+with+",", 1)
+						text = strings.Replace(text, "sign in to ChatGPT", "sign in to ChatGPT"+with, 1)
 					}
 					d.answer(j, text)
 				}
@@ -177,12 +184,14 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 }
 
 func (d *dingo) signedIn(ctx context.Context, a *agents.Agent, account string) bool {
-	if account != "" {
+	if account != "" && a.Cmd == "claude" {
 		return d.work.AccountWorks(ctx, account)
+	} else if account != "" && !d.work.HasAccount(a.Cmd, account) {
+		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd, cleanup, err := d.loginCommand(ctx, a, "", a.Status)
+	cmd, cleanup, err := d.loginCommand(ctx, a, account, a.Status)
 	if err != nil {
 		log.Printf("checking %s: %v", a.Name, err)
 		return false

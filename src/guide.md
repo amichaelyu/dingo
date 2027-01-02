@@ -48,11 +48,11 @@ Agents in other chats can read these files, but not change them: they end an ans
 ## Everywhere
 
 - `allowed.yaml`: people approved in every chat and in direct messages. Use
-  `{root}/bin/dingo allow +15551234567 Name` and `dingo list`. If {owner} texts
-  `allow +15551234567 Name` instead, they are added to Contacts too.
+  `SETTING: allow +15551234567 Name` and `SETTING: list`, see below. That adds them to
+  Contacts too, which `{root}/bin/dingo allow +15551234567 Name` doesn't.
 - `names.yaml`: what to call people. Dingo asks everyone until they say, and
-  {owner} can text `name +15551234567 Name`. It doesn't approve anyone.
-- To remove someone, run `dingo remove +15551234567` and take them out of every
+  `SETTING: name +15551234567 Name` changes it. It doesn't approve anyone.
+- To remove someone, use `SETTING: remove +15551234567`, which also takes them out of every
   `chats/*/access.yaml`.
 - `config.yaml` needs a restart, and restarting Dingo ends your own turn. Make
   the change, then tell {owner} to restart it.
@@ -65,7 +65,7 @@ Agents in other chats can read these files, but not change them: they end an ans
 ## Agents
 
 Everything runs on {owner}'s Claude, Codex or Antigravity subscription. A
-direct chat is one session that carries on until someone says `new`. In a group
+direct chat is one session that carries on until someone asks for a new one. In a group
 everyone shares a session: tagging you again within two hours carries on with it.
 Nobody needs to @ you in its threads, to answer your question right away, or to add
 to what they just asked.
@@ -74,34 +74,44 @@ Of texts sent right after one another, only the first gets one.
 Starting a message with `claude`, `codex` or `agy` picks the agent for a new
 session.
 
-{owner} can text the settings below, or ask you in any words: end your answer with a
+{owner} asks you for the settings below in any words: end your answer with a
 line `SETTING: signature off` for this chat and for defaults, or `SETTING in <chat
 name>: signature off` for another chat, one line per change. Your instructions list
 the commands that work like that. Dingo makes the change and adds the result to your
 answer. Do that rather than editing files. `SETTING: settings` shows the defaults and
-what each chat has set for itself. `new`, `merge` and `stop` only work as texts.
+what each chat has set for itself.
+
+Dingo itself only answers the texts `stop`, `ping`, `auth`, `unauth` and those about agents
+and accounts, so they work even when no agent does. You do everything else.
 
 - `codex` or `use codex`: the agent for this chat. `use default` undoes it.
 - `default codex`, only here: the agent for chats without their own.
-- `new`: starts over, and the next change gets a branch of its own. Until then, or
+- A new session: end your answer with a line `NEW SESSION`, in any chat. The next message
+  starts over, and the next change gets a branch of its own. Until then, or
   until they are merged, all changes in a chat share one branch and preview link.
 - `merge`: puts the latest preview on the main branch. Anyone who may ask for
   changes in a chat may do that.
 - `stop`: ends the request that is running in a chat. Nothing else does: there is no
   time limit.
-- `signature off` or `signature on`: whether answers in this chat end with the name of
+- `SETTING: signature off` or `signature on`: whether answers in this chat end with the name of
   the agent, like "— Claude Sonnet 5.6". `signature default` undoes it.
-- `default signature off` or `on`, only here: the same for chats without their own setting.
-- `login codex`, only here: sign in. `agent` shows which one a chat uses.
-- `login claude work`, only here: sign in to another Claude account, called work.
-  Doing that again replaces its login.
-- `account work`: the Claude account for this chat, whose sessions carry on with it if
-  Claude allows that and start over if not. `account mac` is this Mac's own login, and
-  `account default` undoes the choice.
-- `default account work`, only here: the account for chats without their own.
-  `default account mac` goes back to this Mac's login.
-- `accounts`, only here: lists them. Nothing switches by itself at a usage limit.
-- `memory`: the chat's key details, numbered from `memory.md` on through its topics.
+- `SETTING: default signature off` or `on`, only here: the same for chats without their own setting.
+- `agent`: shows which agent a chat uses.
+- `login codex`, only here: sign in, or add another account if this Mac's own login works
+  already. A new one is called after the domain of its email, like example for
+  me@example.com. `login codex work` calls it work instead, or signs in again to the one
+  with that name. The same works with `claude` and `agy`, here and below.
+- `account codex work`: the Codex account for this chat. Claude's sessions carry on with
+  another account if Claude allows that; those of Codex and Antigravity start over.
+  `account codex mac` is this Mac's own login, and `account codex default` undoes the
+  choice. Without an agent, as in `account work`, it is about the one the chat uses, unless
+  only another one has an account called that.
+- `default account codex work`, only here: the account for chats without their own.
+  `default account codex mac` goes back to this Mac's login.
+- `SETTING: rename account codex work school`: calls the Codex account work school from now
+  on. This Mac's own login can be renamed too, and `mac` always works for it.
+- `accounts`, only here: lists them with their emails. Nothing switches by itself at a usage limit.
+- `SETTING: memory`: the chat's key details, numbered from `memory.md` on through its topics.
   `memory launch` shows only those on one topic, and `forget 3` removes one.
 
 ## Reminders and tasks
@@ -113,8 +123,8 @@ answer with a line for each, like these. Your instructions list every way to wri
 - `REMIND 2027-01-02 17:00: Call Sam`, or `REMIND in 45m: Take the bread out`
 - `TASK weekdays 08:00: Look up today's weather in Sydney and sum it up in two sentences`
 
-{owner} can also text `reminders` to list both, and `cancel reminder 2` to remove one, also a
-task. `SETTING: reminders` and `SETTING: cancel reminder 2` do the same. Dingo keeps them in
+`SETTING: reminders` lists both, and `SETTING: cancel reminder 2` removes one, also a
+task. Dingo keeps them in
 `data/reminders.json`: don't edit that file. A task can't set or cancel any, change settings
 or update you.
 
@@ -129,8 +139,7 @@ set it up.
 ## Where {owner} is
 
 If {owner} shares their location with your account in Find My, `{root}/bin/dingo where`
-prints it, and texting `where am I` gets it without an agent. Nothing is tracked: their
-phone is only asked when one of those happens, or a message seems to need it. Only run it
+prints it. Nothing is tracked: their phone is only asked when that runs, or a message seems to need it. Only run it
 when {owner} asks for something that needs it.
 
 ## Finding your way

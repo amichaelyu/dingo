@@ -37,7 +37,7 @@ type Talk struct {
 	Timers string    `json:"timers,omitempty"` // which reminders it had last, see reminders.go
 	Offers []string  `json:"offers,omitempty"` // orders that the last answer offered, see github.go
 
-	Account string `json:"account,omitempty"` // the Claude account it uses, or empty for this Mac's login
+	Account string `json:"account,omitempty"` // the agent's account it uses, or empty for this Mac's login
 	Moved   bool   `json:"moved,omitempty"`   // it began on another account
 }
 
@@ -91,7 +91,7 @@ func (w *Worker) talkFiles(c *Chat, t *Talk) (paths []string) {
 	}
 	if a := agents.All[t.Agent]; a != nil {
 		for _, pattern := range a.Talks {
-			found, _ := filepath.Glob(filepath.Join(w.AgentHome(a.Cmd, "", c.Full), strings.ReplaceAll(pattern, "{id}", t.ID)))
+			found, _ := filepath.Glob(filepath.Join(w.AgentHome(a.Cmd, t.Account, c.Full), strings.ReplaceAll(pattern, "{id}", t.ID)))
 			paths = append(paths, found...)
 		}
 	}
