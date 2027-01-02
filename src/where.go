@@ -125,17 +125,21 @@ func (d *dingo) ownerNow() whereabouts {
 	return l.at
 }
 
-// ownersPlace asks for each address of the owner until one shares its location.
-func (d *dingo) ownersPlace() whereabouts {
-	var own []string
+// ownAddresses are those the owner has full access with.
+func (d *dingo) ownAddresses() (own []string) {
 	for h := range d.full {
 		if d.owners[h] {
 			own = append(own, h)
 		}
 	}
 	slices.Sort(own)
+	return own
+}
+
+// ownersPlace asks for each address of the owner until one shares its location.
+func (d *dingo) ownersPlace() whereabouts {
 	problem := "you don't share your location with my account in Find My"
-	for _, h := range own {
+	for _, h := range d.ownAddresses() {
 		found, err := d.locate(h)
 		if err != nil {
 			log.Printf("looking up where the owner is: %v", err)
@@ -181,6 +185,10 @@ func doing(a connect.Activity, age time.Duration) string {
 	if age > doingWithin {
 		return "too old to say whether they are moving"
 	}
+	return activity(a)
+}
+
+func activity(a connect.Activity) string {
 	says := map[string]string{"stationary": "staying still", "walking": "walking", "running": "running", "cycling": "cycling", "automotive": "in a vehicle"}[a.Motion]
 	if says == "" {
 		says = "their phone can't tell whether they are moving"

@@ -16,7 +16,10 @@ const usage = `usage: dingo <command>
   allow <number> <name>   approve someone
   remove <number>         remove someone's approval
   list                    show who is approved
-  where                   show where the owner is, if they share that`
+  where                   show where the owner is, if they share that
+  places [from [to]]      show where the owner was, today or on those days
+  places sql <select>     ask the database of that, see src/places.go
+  places on|off           keep that, or stop`
 
 // Main runs the command in os.Args.
 func Main() {
@@ -57,6 +60,8 @@ func Main() {
 		err = people.Remove(args[0])
 	case "where":
 		err = where(data, os.Stdout)
+	case "places":
+		err = listPlaces(data, args, os.Stdout)
 	case "swap": // see update.go
 		err = swap(exe, data)
 	case "list":

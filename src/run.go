@@ -72,6 +72,8 @@ type dingo struct {
 
 	chatWith func(handle string) (connect.Room, error) // the chat with someone; nil if the connector can't
 
+	places *places // where the owner has been; nil if the connector can't follow them
+
 	finding sync.Mutex // guards lookup
 	lookup  *lookup    // the latest
 	inbox   chan incoming
@@ -200,6 +202,14 @@ func run(root, data string, known *people.People) error {
 		if err := d.serveWhere(); err != nil {
 			log.Printf("can't look up where the owner is: %v", err)
 			d.locate = nil
+		}
+		if link.Can("tracking") && d.locate != nil {
+			if d.places, err = openPlaces(data); err != nil {
+				log.Printf("not keeping where the owner has been: %v", err)
+				d.places = nil
+			} else {
+				go d.followOwner(link.Track)
+			}
 		}
 	}
 	log.Printf("ready, %d repo(s)", len(d.cfg.Repos))
@@ -765,6 +775,9 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		}
 		if d.locate != nil && d.owners[people.HandleKey(j.Msg.Sender)] {
 			rules += strings.ReplaceAll(whereRule, "{dingo}", filepath.Join(filepath.Dir(d.work.Ws), "bin", "dingo"))
+			if d.places != nil {
+				rules += strings.ReplaceAll(placesRule, "{dingo}", filepath.Join(filepath.Dir(d.work.Ws), "bin", "dingo"))
+			}
 		}
 		d.addGuide(c)
 	}

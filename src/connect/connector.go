@@ -142,8 +142,9 @@ type connector struct {
 	mu       sync.Mutex // guards the rest, and writing
 	calls    int
 	waiting  map[int]chan event
-	Stopped  chan struct{} // closed when it has exited
-	Err      error         // why, once stopped
+	located  func(Location) // see Track
+	Stopped  chan struct{}  // closed when it has exited
+	Err      error          // why, once stopped
 }
 
 // Start runs a connector and waits until it is connected. It calls
@@ -221,6 +222,15 @@ func (c *connector) receive(line []byte, ready chan event, got func(*Message, *R
 		got(e.Message, nil)
 	case e.Type == "renamed" && e.Chat != nil:
 		got(nil, e.Chat)
+	case e.Type == "location":
+		c.mu.Lock()
+		got := c.located
+		c.mu.Unlock()
+		for _, at := range e.Locations {
+			if got != nil {
+				got(at)
+			}
+		}
 	case e.Type == "result":
 		c.mu.Lock()
 		wait := c.waiting[e.Call]
@@ -335,6 +345,16 @@ func (c *connector) Fetch(ref json.RawMessage, path string) error {
 func (c *connector) Locate(handle string) ([]Location, error) {
 	e, err := c.call(request{Type: "locations", Contact: handle}, 6*time.Minute)
 	return e.Locations, err
+}
+
+// Track calls got with each new location of someone from now on, in place of anybody it did
+// that for before. Without a handle it stops. It reports whether they share their location.
+func (c *connector) Track(handle string, got func(Location)) (bool, error) {
+	c.mu.Lock()
+	c.located = got
+	c.mu.Unlock()
+	e, err := c.call(request{Type: "track", Contact: handle}, 6*time.Minute)
+	return len(e.Locations) > 0, err
 }
 
 // Contact adds someone to the platform's address book and reports whether they

@@ -145,8 +145,13 @@ set it up.
 ## Where {owner} is
 
 If {owner} shares their location with your account in Find My, `{root}/bin/dingo where`
-prints it, with whether they are walking, cycling, in a vehicle and so on. Nothing is tracked: their phone is only asked when that runs, or a message seems to need it. Only run it
-when {owner} asks for something that needs it.
+prints it, with whether they are walking, cycling, in a vehicle and so on. Their phone is only
+asked when that runs, or a message seems to need it. Only run it when {owner} asks for
+something that needs it.
+
+Their phone also reports where it is in the background every 10 to 20 minutes, and you keep
+those for good in a database on this computer, of {owner} and nobody else. Never delete any. `{root}/bin/dingo places` prints
+them, for a day or from one time until another. {owner} can have it paused or resumed.
 
 ## Websites
 
