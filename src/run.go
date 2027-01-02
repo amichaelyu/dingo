@@ -70,7 +70,7 @@ type dingo struct {
 	client connect.Platform
 	locate func(handle string) ([]connect.Location, error) // nil if the connector can't, see where.go
 
-	direct func(handle string) (connect.Room, error) // the chat with someone; nil if the connector can't
+	chatWith func(handle string) (connect.Room, error) // the chat with someone; nil if the connector can't
 
 	finding sync.Mutex // guards lookup
 	lookup  *lookup    // the latest
@@ -194,7 +194,7 @@ func run(root, data string, known *people.People) error {
 		known.Contact, known.Later = link.Contact, d.spawn
 	}
 	if link.Can("direct") {
-		d.direct = link.Direct
+		d.chatWith = link.Direct
 	}
 	if link.Can("locations") {
 		d.locate = link.Locate

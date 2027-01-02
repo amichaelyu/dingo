@@ -215,11 +215,11 @@ func (d *dingo) personalNotice() string {
 // returns nil. In the group others would see the link and code, and could use them by mistake.
 func (d *dingo) toDirect(j *job, a *agents.Agent) *job {
 	login := "\"login " + a.Cmd + "\""
-	if d.direct == nil {
+	if d.chatWith == nil {
 		d.answer(j, "Text me "+login+" directly, and I'll send you the link there. 🐾")
 		return nil
 	}
-	to, err := d.direct(people.HandleKey(j.Msg.Sender))
+	to, err := d.chatWith(people.HandleKey(j.Msg.Sender))
 	if err != nil {
 		log.Printf("finding someone's direct chat: %v", err)
 		d.answer(j, "I can't start a chat with you. Text me "+login+" directly, and I'll send you the link there. 🐾")
