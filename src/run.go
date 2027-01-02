@@ -83,7 +83,6 @@ type dingo struct {
 	pause    time.Duration   // between quick attempts
 	giveUp   time.Duration   // see answerWithin
 	quiet    time.Duration   // see quietFor
-	settles  time.Duration   // see settleFor
 	together time.Duration   // see sameGo
 	slots    chan bool       // limits requests running at once
 	wg       sync.WaitGroup  // work in progress
@@ -115,7 +114,7 @@ type incoming struct {
 func run(root, data string, known *people.People) error {
 	d := &dingo{people: known, data: data, inbox: make(chan incoming, 256),
 		waits: []time.Duration{3 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour},
-		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}, asked: map[string]askedBy{}, refused: map[string]time.Time{}, quiet: quietFor, settles: settleFor, together: sameGo}
+		pause: 5 * time.Second, giveUp: answerWithin, slots: make(chan bool, maxParallel), lanes: map[string]*lane{}, asked: map[string]askedBy{}, refused: map[string]time.Time{}, quiet: quietFor, together: sameGo}
 	b, err := os.ReadFile(filepath.Join(root, "config.yaml"))
 	if err != nil {
 		return err
@@ -800,12 +799,6 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		rules = d.named(rules)
 	}
 	o.Rules, o.Home, o.Tmp, o.Stale = rules, d.work.HomeIn(c, who.Cmd, o.Account), tmp, last != "" && last != session
-	for range maxSettles {
-		time.Sleep(d.settles)
-		if d.settles == 0 || len(d.takeIn(l, c, j)) == 0 {
-			break
-		}
-	}
 	var got work.Result
 	if !j.Msg.Chat.Group {
 		o.Think = "medium"

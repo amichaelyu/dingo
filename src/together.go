@@ -13,15 +13,13 @@ import (
 )
 
 // People often finish a thought in the next text. Those that quickly follow one
-// another are one request: Dingo waits a moment for more before it starts, and
-// if more comes while it works, it holds its answer and gives one for all.
+// another are one request: Dingo starts on the first right away, and if more comes
+// while it works, the same agent gets that too and gives one answer for all.
 
 const (
-	settleFor  = 2500 * time.Millisecond // how long to wait for more, after each text
-	maxSettles = 4                       // of those waits, so it does start
-	sameGo     = 2 * time.Minute         // texts further apart than this stand alone
-	noTag      = 20 * time.Second        // and in a group, those without a tag
-	maxRounds  = 3                       // of holding an answer, so it does go out
+	sameGo    = 2 * time.Minute  // texts further apart than this stand alone
+	noTag     = 20 * time.Second // and in a group, those without a tag
+	maxRounds = 3                // of holding an answer, so it does go out
 )
 
 // asking is what accept found out about a request, for request.

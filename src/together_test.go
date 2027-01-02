@@ -36,20 +36,22 @@ func later(m connect.Message, by time.Duration) connect.Message {
 }
 
 func TestTextsInARowAreOneRequest(t *testing.T) {
-	r, _, open := gated(t)
-	r.settles = 100 * time.Millisecond
-	open <- true
+	r, started, open := gated(t)
 	a, b, c := r.msg(owner, "what's the password"), r.msg(owner, "for the preview"), r.msg(owner, "of the site")
 	c.Files = []connect.File{{Name: "x.png"}}
-	for _, m := range []connect.Message{a, b, c} {
-		r.handleMsg(m)
-	}
+	r.handleMsg(a)
+	<-started
+	r.handleMsg(b)
+	r.handleMsg(c)
+	open <- true
+	open <- true
 	r.wg.Wait()
-	if len(r.calls) != 1 || len(r.sent()) != 1 || r.jobs() != 0 {
+	if len(r.calls) != 2 || r.calls[1].resume != "S1" || len(r.sent()) != 1 || r.jobs() != 0 {
 		t.Fatalf("%d requests, sent %q, %d left", len(r.calls), r.sent(), r.jobs())
 	}
-	for _, s := range []string{"Message 1 from Alex:\n\nwhat's the password", "Message 2 from Alex:\n\nfor the preview", "Message 3", "1.png"} {
-		has(t, r.calls[0].prompt, s)
+	has(t, r.calls[0].prompt, "Message 1 from Alex:\n\nwhat's the password")
+	for _, s := range []string{"Message 2 from Alex:\n\nfor the preview", "Message 3", "1.png"} {
+		has(t, r.calls[1].prompt, s)
 	}
 	if got := r.marksOn(a); !slices.Equal(got, []string{markSeen, markDone}) {
 		t.Fatalf("the first got %v", got)
