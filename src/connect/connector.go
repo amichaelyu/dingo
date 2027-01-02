@@ -72,6 +72,15 @@ type Activity struct {
 	SpeedRough bool     `json:"speed_rough,omitempty"` // worked out from two locations
 }
 
+// Business is a shop, restaurant or anything else with a name on the map.
+type Business struct {
+	Name      string  `json:"name"`
+	Kind      string  `json:"kind,omitempty"`    // like restaurant or fitness center
+	Address   string  `json:"address,omitempty"` // number and street
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
 // Outgoing is a text to send.
 type Outgoing struct {
 	To    Room
@@ -116,6 +125,9 @@ type request struct {
 	Emoji   string          `json:"emoji,omitempty"`
 	Contact string          `json:"contact,omitempty"`
 	Name    string          `json:"name,omitempty"`
+
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
 }
 
 type event struct {
@@ -133,6 +145,7 @@ type event struct {
 	ID    string `json:"id"`
 
 	Locations []Location `json:"locations"`
+	Nearby    []Business `json:"nearby"`
 }
 
 // connector is a running one.
@@ -355,6 +368,12 @@ func (c *connector) Track(handle string, got func(Location)) (bool, error) {
 	c.mu.Unlock()
 	e, err := c.call(request{Type: "track", Contact: handle}, 6*time.Minute)
 	return len(e.Locations) > 0, err
+}
+
+// Nearby returns the businesses around a place. Only with the feature "nearby".
+func (c *connector) Nearby(latitude, longitude float64) ([]Business, error) {
+	e, err := c.call(request{Type: "nearby", Latitude: &latitude, Longitude: &longitude}, time.Minute)
+	return e.Nearby, err
 }
 
 // Contact adds someone to the platform's address book and reports whether they

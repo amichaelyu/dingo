@@ -209,6 +209,9 @@ func run(root, data string, known *people.People) error {
 				d.places = nil
 			} else {
 				go d.followOwner(link.Track)
+				if link.Can("nearby") {
+					go d.nameStays(link.Nearby)
+				}
 			}
 		}
 	}
@@ -776,7 +779,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		if d.locate != nil && d.owners[people.HandleKey(j.Msg.Sender)] {
 			rules += strings.ReplaceAll(whereRule, "{dingo}", filepath.Join(filepath.Dir(d.work.Ws), "bin", "dingo"))
 			if d.places != nil {
-				rules += strings.ReplaceAll(placesRule, "{dingo}", filepath.Join(filepath.Dir(d.work.Ws), "bin", "dingo"))
+				rules += strings.ReplaceAll(placesRule+spotsRule, "{dingo}", filepath.Join(filepath.Dir(d.work.Ws), "bin", "dingo"))
 			}
 		}
 		d.addGuide(c)

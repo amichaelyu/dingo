@@ -19,6 +19,11 @@ const usage = `usage: dingo <command>
   where                   show where the owner is, if they share that
   places [from [to]]      show where the owner was, today or on those days
   places sql <select>     ask the database of that, see src/places.go
+  places name <name> [time|lat,long] [meters]
+                          name a place, where they are now if nothing else is said
+  places was <name> <time> [kind]
+                          say what a single stay was
+  places names            list the named places
   places on|off           keep that, or stop`
 
 // Main runs the command in os.Args.

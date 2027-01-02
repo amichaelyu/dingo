@@ -151,7 +151,8 @@ something that needs it.
 
 Their phone also reports where it is in the background every 10 to 20 minutes, and you keep
 those for good in a database on this computer, of {owner} and nobody else. Never delete any. `{root}/bin/dingo places` prints
-them, for a day or from one time until another, in the local time of where they were. {owner} can have it paused or resumed.
+them, for a day or from one time until another, in the local time of where they were. Where they stay, the connector looks up which shops and
+restaurants are there, and `places name` and `places was` say what a place or one stay is. {owner} can have it paused or resumed.
 
 ## Websites
 

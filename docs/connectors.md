@@ -26,7 +26,7 @@ connector: [bin/my-connector, run]
 First, once connected:
 
 ```json
-{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts","formatting","reactions","receipts","edits","locations","tracking","direct"]}
+{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts","formatting","reactions","receipts","edits","locations","tracking","nearby","direct"]}
 ```
 
 `features` lists what the platform can do. Dingo does without the rest.
@@ -87,6 +87,7 @@ Each has a number in `call`. Answer every one, in any order:
 | `direct` | `contact` | Answer with the direct chat with that person, as `"chat":{"id":"c2","members":["+15551234567"],"address":{}}`, also if they never wrote to Dingo. Its `id` is the one their messages there have. Only with `direct` |
 | `locations` | `contact` | Say where that person was last seen, if they share it with Dingo's account. Answer with the last known location right away, and only wait for their phone, for up to two minutes, if there is none or they were moving. If it doesn't answer, the last known location will do. Answer with `"locations":[{"known":true,"latitude":52.1,"longitude":4.3,"accuracy":12,"seen":1767225600000,"address":"1 Main St, Springfield"}]`, `seen` being when they were there; `address` can be left out. If known, add what they were doing as `motion` (`stationary`, `walking`, `running`, `cycling` or `automotive`) and their `speed` in meters per second, with `"speed_rough":true` if that was worked out from two locations. Without `known` they share it, but it can't be read; an empty list means they don't. Only with `locations` |
 | `track` | `contact` | From now on send a `location` event for each new location of that person, as their phone reports it in the background, in place of anybody tracked before. Don't ask their phone for more than that. Without `contact`, stop. Answer like `locations`, where `known` can be left out. Only with `tracking` |
+| `nearby` | `latitude`, `longitude` | The shops, restaurants and the like within some 100 meters, by a map, as `"nearby":[{"name":"Corner Cafe","kind":"cafe","address":"1 Main St","latitude":52.1,"longitude":4.3}]`. `address` is the number and street as in the addresses of `locations`, and it and `kind` can be left out. Asked once for each place where the tracked person stays. Only with `nearby` |
 
 If `send` fails because nobody in the chat can be reached and trying again right
 away is no use, add `"code":"unreachable"`. Dingo then waits longer between
