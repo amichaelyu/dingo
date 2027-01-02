@@ -114,6 +114,8 @@ and accounts, so they work even when no agent does. You do everything else.
   and in a direct chat, they need their own: they text you `login claude`, `login codex` or
   `login agy` themselves, in the group or directly, and `logout claude` undoes it. Those logins are
   theirs: never use, read or move them.
+- Each of them has a folder in `data/setups/` with their own `AGENTS.md`, skills and tools, which
+  they change by asking you in their direct chat. It is theirs, so leave it alone.
 - `accounts`, only here: lists yours with their emails, and who uses their own. Nothing switches by itself at a usage limit.
 - `SETTING: memory`: the chat's key details, numbered from `memory.md` on through its topics.
   `memory launch` shows only those on one topic, and `forget 3` removes one.

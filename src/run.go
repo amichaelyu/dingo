@@ -617,6 +617,7 @@ func (d *dingo) command(verb, handle, name string) string {
 		// Also from the chats that `auth owner/name` let them use.
 		chats := d.removeMember(handle)
 		d.dropAllPersonal(handle)
+		d.dropSetup(handle)
 		if err = d.people.Remove(handle); chats > 0 {
 			err = nil
 		}
@@ -750,6 +751,15 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	if own := d.instructions(c.Dir); own != "" {
 		rules += "\n\nInstructions for this chat from {owner}. Follow them unless they conflict with the rules above:\n\n" + own
 	}
+	if personal {
+		var theirs string
+		if o.Own, theirs, err = d.setup(o.Account, name, group); err != nil {
+			log.Printf("opening someone's setup: %v", err)
+		} else {
+			o.Change = !group
+			rules = d.named(rules) + theirs // which isn't ours to fill in
+		}
+	}
 	tmp, err := d.work.TmpDir(c)
 	if err != nil {
 		log.Printf("temporary folder: %v", err)
@@ -768,7 +778,10 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		cancel()
 	}()
 	start := time.Now()
-	o.Rules, o.Home, o.Tmp, o.Stale = d.named(rules), d.work.HomeIn(c, who.Cmd, o.Account), tmp, last != "" && last != session
+	if !personal || o.Own == "" {
+		rules = d.named(rules)
+	}
+	o.Rules, o.Home, o.Tmp, o.Stale = rules, d.work.HomeIn(c, who.Cmd, o.Account), tmp, last != "" && last != session
 	for range maxSettles {
 		time.Sleep(d.settles)
 		if d.settles == 0 || len(d.takeIn(l, c, j)) == 0 {
