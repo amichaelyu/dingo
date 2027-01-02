@@ -488,7 +488,7 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 			}
 		}
 		if o.Token != "" {
-			done, err := PassToken(cmd, o.Token)
+			done, err := PassToken(cmd, o.Token, o.Scopes)
 			if err != nil {
 				return "", "", err
 			}
@@ -687,13 +687,15 @@ type Options struct {
 	Env     []string // more for the agent's environment
 	Account string   // the account to use, or empty for this Mac's login
 	Token   string   // its token, for a request with full access
+	Scopes  string   // what that is good for, see PassToken
 	Switch  bool     // the conversation may have begun on another account
 }
 
 // PassToken gives Claude a token through a pipe. Call done once it has ended.
 // Agents in a sandbox can read the environment of other programs, so the token
-// can't go there.
-func PassToken(cmd *exec.Cmd, token string) (done func(), err error) {
+// can't go there. scopes is what it is good for, separated by spaces. Claude can't tell from a
+// token alone, and then leaves out the account's claude.ai connectors.
+func PassToken(cmd *exec.Cmd, token, scopes string) (done func(), err error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -705,8 +707,11 @@ func PassToken(cmd *exec.Cmd, token string) (done func(), err error) {
 		return nil, err
 	}
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { // these would come first
-		return strings.HasPrefix(v, "ANTHROPIC_API_KEY=") || strings.HasPrefix(v, "ANTHROPIC_AUTH_TOKEN=") || strings.HasPrefix(v, "CLAUDE_CODE_OAUTH_TOKEN=")
+		return strings.HasPrefix(v, "ANTHROPIC_API_KEY=") || strings.HasPrefix(v, "ANTHROPIC_AUTH_TOKEN=") || strings.HasPrefix(v, "CLAUDE_CODE_OAUTH_TOKEN=") || strings.HasPrefix(v, "CLAUDE_CODE_OAUTH_SCOPES=")
 	}), "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3")
+	if scopes != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_OAUTH_SCOPES="+scopes)
+	}
 	cmd.ExtraFiles = []*os.File{r} // the first is number 3
 	return func() { r.Close() }, nil
 }

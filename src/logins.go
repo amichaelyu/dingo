@@ -24,7 +24,8 @@ import (
 
 // pending is a sign-in that is waiting for someone.
 type pending struct {
-	agent  *agents.Agent
+	agent  string // or empty for a tool, see tools.go
+	code   bool   // takes what they text back
 	stdin  io.WriteCloser
 	cancel context.CancelFunc
 }
@@ -37,7 +38,7 @@ func (d *dingo) signInCode(handle string, group bool, text string) *pending {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if l := d.logins[handle]; l != nil && l.agent.Cmd != "codex" { // that one takes no code
+	if l := d.logins[handle]; l != nil && l.code {
 		return l
 	}
 	return nil
@@ -61,7 +62,7 @@ func (d *dingo) signIn(j *job, a *agents.Agent, account, name string) {
 		d.answer(j, "Already signed in to "+a.Name+", mate. 🐾")
 		return
 	}
-	err := d.runSignIn(ctx, cancel, j, a, account, name)
+	err := d.signInAgent(ctx, cancel, j, a, account, name)
 	if ctx.Err() == context.Canceled {
 		return // replaced by a newer one
 	}
@@ -128,19 +129,45 @@ func (d *dingo) loginCommand(ctx context.Context, a *agents.Agent, account strin
 	return cmd, cleanup, nil
 }
 
-func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job, a *agents.Agent, account, name string) error {
+// signInAgent runs the sign-in of an agent.
+func (d *dingo) signInAgent(ctx context.Context, cancel context.CancelFunc, j *job, a *agents.Agent, account, name string) error {
 	cmd, cleanup, err := d.loginCommand(ctx, a, account, a.Login)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
+	return d.runSignIn(j, cmd, &pending{agent: a.Cmd, code: a.Cmd != "codex", cancel: cancel}, func(out string) string {
+		text := signInText(a, out)
+		if text == "" {
+			return ""
+		}
+		if account != "" { // the browser may still be signed in to another one
+			with := " with the account you want to add"
+			if work.IsPersonal(account) {
+				with = " with your own account"
+			} else if name != "" {
+				with = " with the account you want to call " + name
+			}
+			text = strings.Replace(text, "sign in,", "sign in"+with+",", 1)
+			text = strings.Replace(text, "sign in to ChatGPT", "sign in to ChatGPT"+with, 1)
+		}
+		if work.IsPersonal(account) {
+			text += d.personalNotice()
+		}
+		return text
+	})
+}
+
+// runSignIn runs a command that signs in, as l. tell turns what it has printed so far into a
+// text, or "" if it isn't all there yet.
+func (d *dingo) runSignIn(j *job, cmd *exec.Cmd, l *pending, tell func(out string) string) error {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
 	}
 	r, w := io.Pipe()
 	cmd.Stdout, cmd.Stderr = w, w
-	l := &pending{agent: a, stdin: stdin, cancel: cancel}
+	l.stdin = stdin
 	d.mu.Lock()
 	who := people.HandleKey(j.Msg.Sender)
 	if had := d.logins[who]; had != nil {
@@ -169,21 +196,8 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 			n, err := r.Read(buf)
 			if !told {
 				out += string(buf[:n])
-				if text := signInText(a, out); text != "" {
+				if text := tell(out); text != "" {
 					told = true
-					if account != "" { // the browser may still be signed in to another one
-						with := " with the account you want to add"
-						if work.IsPersonal(account) {
-							with = " with your own account"
-						} else if name != "" {
-							with = " with the account you want to call " + name
-						}
-						text = strings.Replace(text, "sign in,", "sign in"+with+",", 1)
-						text = strings.Replace(text, "sign in to ChatGPT", "sign in to ChatGPT"+with, 1)
-					}
-					if work.IsPersonal(account) {
-						text += d.personalNotice()
-					}
 					d.answer(j, text)
 				}
 			}

@@ -177,7 +177,7 @@ func (d *dingo) personal(j *job, verb string, a *agents.Agent) {
 // dropPersonal deletes someone's own login.
 func (d *dingo) dropPersonal(handle, agent string) error {
 	d.mu.Lock()
-	if l := d.logins[handle]; l != nil && l.agent.Cmd == agent {
+	if l := d.logins[handle]; l != nil && l.agent == agent {
 		l.cancel()
 	}
 	d.mu.Unlock()

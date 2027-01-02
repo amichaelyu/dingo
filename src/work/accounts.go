@@ -248,21 +248,21 @@ func (w *Worker) AccountCommand(ctx context.Context, a *agents.Agent, name, tmp 
 // accountToken returns a token for a request with full access. How it is passed on
 // isn't documented, so this checks that Claude takes it: if it didn't, the
 // request would quietly run on this Mac's login.
-func (w *Worker) accountToken(ctx context.Context, name string) (string, error) {
+func (w *Worker) accountToken(ctx context.Context, name string) (token, scopes string, err error) {
 	w.passes.Lock()
 	l, err := w.accountLogin(ctx, name, fullMargin)
 	w.passes.Unlock()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "claude", "auth", "status")
 	cmd.Dir = os.TempDir()
 	cmd.WaitDelay = 5 * time.Second
-	done, err := agents.PassToken(cmd, l.token)
+	done, err := agents.PassToken(cmd, l.token, l.scopes)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer done()
 	out, err := cmd.Output()
@@ -271,11 +271,11 @@ func (w *Worker) accountToken(ctx context.Context, name string) (string, error) 
 	}
 	if json.Unmarshal(out, &status) != nil || status.Method != "oauth_token" {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", "", ctx.Err()
 		}
-		return "", fmt.Errorf("Claude Code doesn't take the login of the account %s (%q, %v)", name, status.Method, err)
+		return "", "", fmt.Errorf("Claude Code doesn't take the login of the account %s (%q, %v)", name, status.Method, err)
 	}
-	return l.token, nil
+	return l.token, l.scopes, nil
 }
 
 // SwitchAccount has a session carry on with another account, or with this Mac's

@@ -378,6 +378,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	f := strings.Fields(bare)
 	about, chosen := agentCommand(bare)
 	accounts, whose, account := accountCommand(bare)
+	tool, server := toolCommand(bare)
 	var named *agents.Agent
 	if len(f) > 1 {
 		named = agents.Named(f[0])
@@ -416,13 +417,15 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 			}
 			d.answer(j, d.useAgent(key, c, chosen))
 		})
-	case accounts != "" && !owner:
+	case (accounts != "" || tool != "") && !owner:
 		d.spawn(func() { d.answer(j, "Sorry mate, only "+d.boss()+" can change that. 🐾") })
 	case accounts == "use":
 		d.cut(key)
 		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.useAccount(key, c, whose, account)) })
-	case (about != "" || accounts != "") && group:
+	case (about != "" || accounts != "" || tool != "") && group:
 		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
+	case tool != "":
+		d.spawn(func() { d.signInTool(j, tool, server) })
 	case about == "default":
 		d.cut(key)
 		d.enqueue(key, func(c *work.Chat) {

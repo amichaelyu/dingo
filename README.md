@@ -70,6 +70,9 @@ agents: `claude`, `codex`, `agy`.
   works, and calls it after the domain of its email. `login codex work` calls it work. `account codex work` uses it in the chat, `default account codex work` in every chat, and
   `accounts` lists them with their emails. The same works with `claude` and `agy`. Ask Dingo to
   rename one.
+- Owners: `login wrangler` signs in to Cloudflare, and `login mcp figma` to one of Claude's MCP servers or
+  claude.ai connectors. `login mcp` lists those that need it, and `login mcp all` sends all the links.
+  Only chats with `full_access` can use these.
 - Other people never get your accounts in a direct chat, and in a group only the one for the
   group's usual agent. For the rest they use their own subscription: they text Dingo
   `login claude`, `login codex` or `login agy`, in the group (with a tag) or directly,
@@ -153,7 +156,7 @@ commands they run can do:
   Codex can only change files in that chat's folder. There's nothing to set up.
 - **More accounts** are kept in `data/accounts/`. Claude in the sandbox gets the part
   of its chat's account that works for a few hours, as with this Mac's own login. In a
-  `full_access` chat a named account has no claude.ai connectors, and one request can't
+  `full_access` chat a named account has its own claude.ai connectors, and one request can't
   run longer than the login lasts, which is at least four hours if Claude gives it that
   long. Claude Code's settings, MCP servers and conversations stay the same.
   Each Codex and Antigravity account is a home folder of its own, which shares your settings

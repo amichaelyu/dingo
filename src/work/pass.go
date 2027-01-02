@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,6 +35,7 @@ type login struct {
 	pass   []byte // the login without the part that can renew it
 	token  string
 	until  time.Time // when it runs out
+	scopes string    // what it is good for, separated by spaces
 	renews bool
 }
 
@@ -52,6 +54,13 @@ func readLogin(b []byte) (l login, err error) {
 		}
 	}
 	l.token, _ = all.Login["accessToken"].(string)
+	if list, ok := all.Login["scopes"].([]any); ok {
+		for _, s := range list {
+			if s, ok := s.(string); ok {
+				l.scopes = strings.TrimSpace(l.scopes + " " + s)
+			}
+		}
+	}
 	refresh, _ := all.Login["refreshToken"].(string)
 	l.renews = refresh != ""
 	delete(all.Login, "refreshToken")
@@ -147,7 +156,7 @@ func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agen
 		go w.keepPass(ctx, o.Home, o.Account)
 	}
 	if o.Agent.Cmd == "claude" && o.Full && o.Account != "" {
-		if o.Token, err = w.accountToken(ctx, o.Account); err != nil {
+		if o.Token, o.Scopes, err = w.accountToken(ctx, o.Account); err != nil {
 			return "", "", err
 		}
 	}
