@@ -17,6 +17,12 @@
   goes out as text: keep both that way. Claude Code also reads files that a prompt names with
   an `@`, even without tools: `ask` turns that off, and `src/mail.go` writes the `@` another way.
 - Git runs on folders that agents have written to, so it stays in `gitProfile`.
+- **This repo is public**, every pushed branch and its history included. Keep out tokens, real
+  phone numbers, emails, chats, locations and account or database IDs. They belong in
+  Dingo's `data/` folder or a gitignored file (`config.yaml`, `allowed.yaml`, `names.yaml`,
+  `email/wrangler.local.json`). Use 555 numbers and `example.com` in tests and docs, and
+  "the owner" rather than a name. Before pushing, run `gitleaks git --redact --log-opts="--all" .`
+  and read the diff for personal details, which gitleaks doesn't catch.
 
 ## Where things are
 

@@ -97,6 +97,8 @@ type dingo struct {
 	asked    map[string]askedBy   // by chat, until the next message there
 	refused  map[string]time.Time // by chat, when Dingo last told someone they aren't approved
 	logins   map[string]*pending  // sign-ins under way, by who is signing in
+	direct   connect.Room         // see askHere
+	question *question            // of the vault, waiting for an answer
 	unsent   []*job
 	retrying bool
 	st       state
@@ -199,6 +201,7 @@ func run(root, data string, known *people.People) error {
 	log.Printf("ready, %d repo(s)", len(d.cfg.Repos))
 
 	d.spawn(d.updated)
+	go d.askForVault()
 	go func() {
 		d.resume()
 		go d.keepTime() // only now, or resume would also send what goes off
@@ -315,8 +318,16 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	if d.mayTime(sender, group) {
 		d.mailTo(sender, msg.Chat)
 	}
+	var asked *question
+	var answer string
 	shown := text
-	if code != nil {
+	if full {
+		d.askHere(msg)
+		if asked, answer = d.vaultAnswer(msg, text); asked != nil && asked.Kind == "ask" {
+			shown = "(a code for the vault)"
+		}
+	}
+	if asked == nil && code != nil {
 		shown = "(a sign-in code)"
 		text = strings.TrimSpace(d.trigger.ReplaceAllString(text, " "))
 	}
@@ -374,6 +385,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	// Only what has to work without an agent is a command here. The rest goes to the
 	// agent, which can ask for it with a line in its answer, see settings.go.
 	switch {
+	case asked != nil:
+		d.finish(j) // a code shouldn't stay on disk
+		asked.answer(answer)
 	case code != nil:
 		d.finish(j) // the sign-in replies, and the code shouldn't stay on disk
 		if _, err := io.WriteString(code.stdin, text+"\n"); err != nil {

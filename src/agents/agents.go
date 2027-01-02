@@ -130,6 +130,9 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 			args = append(args, "Read(/"+filepath.Join(o.Home, f)+")", "Edit(/"+filepath.Join(o.Home, f)+")") // two slashes: from the root
 		}
 	}
+	if web := webTools(); o.Full && web != "" {
+		args = append(args, "--mcp-config", web)
+	}
 	if o.Think != "" {
 		args = append(args, "--effort", o.Think)
 	}
@@ -140,6 +143,27 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 		}
 	}
 	return args, prompt
+}
+
+// webTools is Claude's setting for the tools of vault/, or empty if that isn't installed.
+func webTools() string {
+	root := Vault()
+	if root == "" {
+		return ""
+	}
+	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"web": map[string]any{"command": filepath.Join(root, "bin/dingo-web"), "args": []string{"mcp"}}}})
+	return string(b)
+}
+
+// Vault is the folder that vault/setup.sh installed into, or empty.
+func Vault() string {
+	home, _ := os.UserHomeDir()
+	for _, root := range []string{"/Library/DingoVault", filepath.Join(home, "Library/Application Support/DingoVault")} {
+		if util.Exists(filepath.Join(root, "bin/dingo-web")) {
+			return root
+		}
+	}
+	return ""
 }
 
 // codexAsk gives Codex the limits of sandbox.sb in its own sandbox, because a company's ChatGPT

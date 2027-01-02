@@ -8,3 +8,4 @@ names.yaml
 node_modules/
 .wrangler/
 email/wrangler.local.json
+*.bun-build
