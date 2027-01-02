@@ -96,6 +96,32 @@ agents in the sandbox.
 - Dingo ignores lines in a task's answer that set reminders or tasks, change settings or update
   Dingo. The agent that does it still has full access to your Mac, as in the rest of that chat.
 
+## Mail
+
+Dingo can read the mail sent to an address of yours on Cloudflare, and text you what matters.
+It is off until you set it up, and needs an owner with `full_access`:
+
+1. In `email/`, run `bun install` and `bunx wrangler login`, then `./setup.sh`. It puts a small
+   Worker and its database on your Cloudflare account, and tells Dingo where they are. Set
+   `DINGO_DATA` if it can't find Dingo's `data/` folder.
+2. In Cloudflare, under Email Routing, send the address you want to the Worker `dingo-mail`.
+   `./setup.sh me@example.com` does this too, if no rule has that address yet.
+3. Text Dingo anything, so it knows your chat.
+
+Dingo looks for mail every minute. Good to know:
+
+- **Use an address for just this.** The mail goes nowhere else, and is deleted once Dingo has
+  the text for you. Until then the Worker keeps up to 200 mails for two weeks, with the first 8000
+  characters of each and only the names of attached files. When it is full, it refuses new ones.
+- **Anyone can write to it**, so the Claude that reads it has no tools, files, internet, memory
+  or settings, and runs in the sandbox below. All it can do is write you a text, and nothing
+  in that text does anything in Dingo. The mail can still lie to you, as any mail can.
+- The agent in your chat sees neither the mail nor those texts.
+- Claude reads at most 6 times an hour and 30 times a day, up to 10 mails each time. Past that,
+  or if Claude can't, you get a list of senders and subjects, at most once an hour.
+- It skips obvious junk without telling you.
+- To stop it, delete `data/email.json` and the rule in Cloudflare.
+
 ## Sandboxing
 
 Agents never stop to ask for permission. Instead, macOS limits what they and the

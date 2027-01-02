@@ -14,8 +14,8 @@ connector: [bin/my-connector, run]
 - Each message is one JSON object on one line: events on the connector's stdout,
   requests on its stdin. Anything on stderr goes to Dingo's log.
 - `DINGO_DATA`, also the working directory, is a folder for the connector's own
-  files, such as its login. Dingo uses `state.json`, `reminders.json`,
-  `jobs/`, `git/` and `logins/` in it.
+  files, such as its login. Dingo uses `state.json`, `reminders.json`, `email.json`,
+  `email-state.json`, `jobs/`, `git/` and `logins/` in it.
 - Signing in is the connector's business, for example with a command of its own.
 - When stdin closes, exit. When the connection is lost for good, exit with an
   error: Dingo stops too, and whatever runs Dingo starts both again.

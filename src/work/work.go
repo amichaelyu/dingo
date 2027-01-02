@@ -173,8 +173,8 @@ type Worker struct {
 	Accounts    string          // see accounts.go
 	Home        string          // of the user
 	Tmp         string          // holds a temporary folder per chat
-	passes      sync.Mutex      // guards passUntil, see pass.go
-	passUntil   time.Time
+	passes      sync.Mutex      // guards passUntil, which is by home, see pass.go
+	passUntil   map[string]time.Time
 	Ask         func(ctx context.Context, dir, prompt, resume string, o agents.Options) (text, id string, err error)
 	Gh          func(ctx context.Context, args ...string) (string, error)
 	Preview     func(ctx context.Context, url string) bool // waits for it

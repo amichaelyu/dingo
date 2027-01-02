@@ -3,6 +3,7 @@ package agents
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -22,7 +23,13 @@ type resultLine struct {
 	result []byte
 	last   []byte // the last complete line, to show when there is no result
 	timer  *time.Timer
+
+	// closed is for a request that may have no tools. Claude Code updates itself, so what it
+	// says it has is checked too, before the model gets to answer.
+	closed, sealed, opened bool
 }
+
+var errOpen = errors.New("claude: it may have had tools, so its answer doesn't count")
 
 func (r *resultLine) Write(p []byte) (int, error) {
 	r.mu.Lock()
@@ -43,6 +50,13 @@ func (r *resultLine) take(line []byte) {
 		return
 	}
 	r.last = line
+	if r.closed && !r.sealed && !r.opened {
+		if r.sealed = hasNothing(line); !r.sealed {
+			r.opened = true
+			r.cmd.Process.Kill()
+			return
+		}
+	}
 	if !bytes.Contains(line, []byte(`"type":"result"`)) || !isResult(line) {
 		return
 	}
@@ -71,6 +85,17 @@ func (r *resultLine) done() []byte {
 		return r.result
 	}
 	return r.last
+}
+
+// hasNothing reports whether a line is Claude's first, and says that it has no tools or
+// MCP servers.
+func hasNothing(line []byte) bool {
+	var e struct {
+		Subtype string             `json:"subtype"`
+		Tools   *[]json.RawMessage `json:"tools"`
+		Servers *[]json.RawMessage `json:"mcp_servers"`
+	}
+	return json.Unmarshal(line, &e) == nil && e.Subtype == "init" && e.Tools != nil && len(*e.Tools) == 0 && e.Servers != nil && len(*e.Servers) == 0
 }
 
 func isResult(line []byte) bool {

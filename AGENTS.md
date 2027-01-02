@@ -9,14 +9,19 @@
   together with `src/connect/connector.go`, and raise `protocol` if old connectors would break.
 - `src/agents/sandbox.sb` is what keeps people's requests off the Mac. After a change, check
   that the home folder, `/tmp`, localhost and the local network are still refused.
+- Mail comes from anyone, so the Claude that reads it gets no tools, and its answer only ever
+  goes out as text: keep both that way. Claude Code also reads files that a prompt names with
+  an `@`, even without tools: `ask` turns that off, and `src/mail.go` writes the `@` another way.
 - Git runs on folders that agents have written to, so it stays in `gitProfile`.
 
 ## Where things are
 
 - `src/`: the messages themselves: sessions, queues, commands, memory, reminders,
-  updates.
+  mail, updates.
 - `src/work/`: a chat's folder, git, merging and GitHub. `src/agents/`: running the
   agents and the sandbox. `src/people/`, `src/texts/`, `src/connect/`: names and
   approval, formatting, and the connector.
+- `email/`: the Cloudflare Worker that keeps mail until `src/mail.go` picks it up. Check it
+  with `bun run check`.
 - Tests are beside what they test. Those that need a whole Dingo are in `src/`.
 - `main.go` stays at the top: a running Dingo builds its updates from there.

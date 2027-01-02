@@ -94,7 +94,21 @@ const claudeCoder = `{"coder":{"model":"claude-opus-5-6","effort":"high","descri
 const claudeCoding = `
 - Leave code to the "coder" agent, which runs on a stronger model: writing, changing or debugging it, in any language. Call it with the Agent tool and run_in_background false, and wait for it. It knows nothing of this conversation, so give it the whole task: the folder, what is wanted and why, exact wording, and what the people here or the project's rules don't allow. Check its work before you answer. Do the rest yourself: talking, looking things up, running commands, and edits to plain text such as wording, names or links on a page.`
 
+// claudeClosed is for what strangers wrote. Claude gets no tools, MCP servers, settings,
+// commands or memory, so all it can do is answer. See also resultLine.sealed.
+func claudeClosed(prompt string, o Options) ([]string, string) {
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", "sonnet", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+		"--disable-slash-commands", "--permission-mode", "dontAsk", "--no-session-persistence", "--system-prompt", o.Rules}
+	if o.Think != "" {
+		args = append(args, "--effort", o.Think)
+	}
+	return args, prompt
+}
+
 func claudeAsk(prompt, resume string, o Options) ([]string, string) {
+	if o.Closed {
+		return claudeClosed(prompt, o)
+	}
 	// It would keep the rules a conversation started with, also after an update.
 	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", "sonnet", "--agents", claudeCoder, "--dangerously-skip-permissions",
 		"--system-prompt-snapshot", "off", "--append-system-prompt", o.Rules + claudeCoding}
@@ -351,7 +365,10 @@ func Ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 }
 
 func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id string, err error) {
-	if !o.Full {
+	if o.Closed && (o.Full || o.Agent.Cmd != "claude") {
+		return "", "", errors.New("only Claude in the sandbox can do without tools")
+	}
+	if !o.Full && !o.Closed {
 		o.Rules += sandboxRules
 	}
 	args, stdin := o.Agent.Ask(prompt, resume, o)
@@ -359,6 +376,9 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 	if !o.Full && !o.Agent.ownSandbox() {
 		if cmd, err = Sandboxed(ctx, o.Agent, o.Home, dir, o.Tmp, o.Memory, args...); err != nil {
 			return "", "", err
+		}
+		if o.Closed { // or it reads the files that a prompt names with an @, also without tools
+			cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_ATTACHMENTS=1")
 		}
 	} else {
 		cmd = exec.CommandContext(ctx, o.Agent.Cmd, args...)
@@ -396,10 +416,13 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 	var out []byte
 	var runErr error
 	if o.Agent.Cmd == "claude" {
-		events := &resultLine{cmd: cmd}
+		events := &resultLine{cmd: cmd, closed: o.Closed}
 		cmd.Stdout = events
 		runErr = cmd.Run()
 		out = events.done()
+		if events.opened || o.Closed && runErr == nil && !events.sealed {
+			return "", "", errOpen
+		}
 	} else if o.Agent.Cmd == "codex" && o.Full && !o.held {
 		events := &heldWatch{cmd: cmd}
 		cmd.Stdout = events
@@ -522,8 +545,9 @@ func tunnel(w http.ResponseWriter, r *http.Request) {
 type Options struct {
 	held bool // Codex has to keep its own sandbox on, see held.go
 
-	Rules string
-	Full  bool // every tool, no permission checks, the user's own settings
+	Rules  string
+	Full   bool // every tool, no permission checks, the user's own settings
+	Closed bool // no tools at all, see claudeClosed; Rules are all it is told then
 
 	Agent  *Agent   // nil means Claude
 	Home   string   // where the agent keeps its login, if not in the usual place

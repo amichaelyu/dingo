@@ -106,7 +106,7 @@ func (w *Worker) givePass(ctx context.Context, home, account string) error {
 		}
 		return util.WriteFile(passPath(home), l.pass)
 	}
-	if time.Until(w.passUntil) > passMargin && util.Exists(passPath(home)) {
+	if time.Until(w.passUntil[home]) > passMargin && util.Exists(passPath(home)) {
 		return nil
 	}
 	pass, until, err := macLogin(ctx)
@@ -127,7 +127,10 @@ func (w *Worker) givePass(ctx context.Context, home, account string) error {
 	if err := util.WriteFile(passPath(home), pass); err != nil {
 		return err
 	}
-	w.passUntil = until
+	if w.passUntil == nil {
+		w.passUntil = map[string]time.Time{}
+	}
+	w.passUntil[home] = until
 	return nil
 }
 

@@ -50,6 +50,8 @@ type job struct {
 	Timer int    `json:"timer,omitempty"` // the number of the task it is, see reminders.go
 	Late  string `json:"late,omitempty"`  // says so, if that is late
 
+	Plain bool `json:"plain,omitempty"` // the reply goes out as it is, see mail.go
+
 	Failed bool      `json:"failed,omitempty"` // the reply says that it didn't work
 	marked chan bool // closed once the last reaction is on the message
 	asking
@@ -245,7 +247,7 @@ func (d *dingo) retry() {
 		var left []*job
 		for _, j := range jobs {
 			if time.Since(j.At) > d.giveUp {
-				log.Printf("gave up on a reply after %s: %q", d.giveUp, j.Reply)
+				log.Printf("gave up on a reply after %s: %q", d.giveUp, j.logged(j.Reply))
 				d.dropJob(j)
 			} else if d.trySend(j, true) != nil {
 				left = append(left, j)
@@ -349,6 +351,9 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 		}
 	}()
 	parts := texts.SplitAnswer(j.Reply)
+	if j.Plain {
+		parts = []texts.TextPart{{Text: j.Reply}}
+	}
 	for try := 1; j.Sent < len(parts); try++ {
 		part := parts[j.Sent]
 		if j.Sent == len(parts)-1 {
@@ -356,7 +361,7 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 		}
 		id, err := d.send(j, part, again)
 		if err == nil {
-			log.Printf("replied: %q", part.Text)
+			log.Printf("replied: %q", j.logged(part.Text))
 			j.Last = id
 			if j.Sent++; j.Sent < len(parts) || len(j.Previews) > 0 {
 				d.saveJob(j) // so a restart doesn't repeat it
@@ -373,9 +378,21 @@ func (d *dingo) trySend(j *job, again bool) (err error) {
 	return nil
 }
 
+// logged is what the log says of a reply. What mail says stays out of it, as agents
+// with full access read the log.
+func (j *job) logged(text string) string {
+	if j.Plain {
+		return "(about mail)"
+	}
+	return text
+}
+
 // send sends one text. Replying to it then leads to its session.
 func (d *dingo) send(j *job, part texts.TextPart, again bool) (id string, err error) {
-	plain, markup := texts.Render(part.Text)
+	plain, markup := part.Text, ""
+	if !j.Plain {
+		plain, markup = texts.Render(part.Text)
+	}
 	under := j.Under
 	if to := j.To[part.To]; to != nil {
 		under = to

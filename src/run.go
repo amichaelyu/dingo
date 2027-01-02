@@ -83,6 +83,8 @@ type dingo struct {
 	placing  sync.Mutex // held while a chat's folder is chosen or renamed
 	clock    sync.Mutex // guards timers, and is taken before mu
 	timers   timers     // see reminders.go
+	posting  sync.Mutex // guards mail
+	mail     mailState  // see mail.go
 	mu       sync.Mutex // guards the rest
 	lanes    map[string]*lane
 	asked    map[string]askedBy   // by chat, until the next message there
@@ -170,6 +172,7 @@ func run(root, data string, known *people.People) error {
 		d.st.Chats = map[string]*work.Chat{}
 	}
 	d.loadTimers(time.Now())
+	d.loadMail()
 
 	link, err := connect.Start(d.cfg.Connector, root, data, d.receive)
 	if err != nil {
@@ -185,6 +188,7 @@ func run(root, data string, known *people.People) error {
 	go func() {
 		d.resume()
 		go d.keepTime() // only now, or resume would also send what goes off
+		go d.watchMail()
 		for in := range d.inbox {
 			d.handle(in)
 		}
@@ -290,6 +294,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	}
 	if name = d.people.Called(sender); name == "" {
 		name = sender
+	}
+	if d.mayTime(sender, group) {
+		d.mailTo(sender, msg.Chat)
 	}
 	var code *pending
 	shown := text
