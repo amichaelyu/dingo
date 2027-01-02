@@ -56,12 +56,18 @@ func (d *dingo) pickTalk(c *work.Chat, j *job, named *agents.Agent) (key string,
 		key = c.Threads[msg.Thread]
 	}
 	if key == "" && named == nil && !msg.InThread {
-		key = d.current(c, msg.Chat.Group)
+		key = d.current(c, msg.Chat.Group, sender)
+	}
+	aside := false // they can't use the agent of this thread, so it stays as it is for the others
+	if t := c.Talks[key]; t != nil && named == nil {
+		if _, _, ok := d.accountBy(c, msg.Chat.Group, sender, t.Agent); !ok {
+			aside, key = true, d.current(c, msg.Chat.Group, sender)
+		}
 	}
 	if t := c.Talks[key]; t == nil || (named != nil && named.Cmd != t.Agent) {
 		picked := named != nil
 		if !picked {
-			named = d.agentFor(c)
+			named = d.agentBy(c, msg.Chat.Group, sender)
 		}
 		key, fresh = msg.ID, true
 		if c.Talks == nil {
@@ -75,7 +81,7 @@ func (d *dingo) pickTalk(c *work.Chat, j *job, named *agents.Agent) (key string,
 	t := c.Talks[key]
 	t.Used, t.By, c.Latest = time.Now(), sender, key
 	c.Threads[msg.ID] = key
-	if msg.Thread != "" {
+	if msg.Thread != "" && !(aside && c.Threads[msg.Thread] != "") {
 		c.Threads[msg.Thread] = key
 	}
 	j.Talk, j.Under = key, nil
@@ -85,9 +91,13 @@ func (d *dingo) pickTalk(c *work.Chat, j *job, named *agents.Agent) (key string,
 	return key, fresh
 }
 
-// current is the talk that a message outside a thread carries on with.
-func (d *dingo) current(c *work.Chat, group bool) (key string) {
-	ours := func(t *work.Talk) bool { return t.Named || t.Agent == d.agentFor(c).Cmd } // or the owner changed the agent since
+// current is the talk that a message from someone outside a thread carries on with.
+func (d *dingo) current(c *work.Chat, group bool, sender string) (key string) {
+	usual := d.agentBy(c, group, sender)
+	ours := func(t *work.Talk) bool { // or the owner changed the agent since
+		_, _, ok := d.accountBy(c, group, sender, t.Agent)
+		return ok && (t.Named || usual != nil && t.Agent == usual.Cmd)
+	}
 	if !group {
 		if t := c.Talks[c.Latest]; t != nil && ours(t) {
 			return c.Latest
@@ -200,5 +210,5 @@ func (d *dingo) whichAgent(c *work.Chat) string {
 	if a := d.agentFor(c); d.accountFor(c, a.Cmd) != "" {
 		reply += ". " + a.Name + " uses " + d.accountTitle(a.Cmd, d.accountFor(c, a.Cmd)) + " here"
 	}
-	return reply + ". Start a message with claude, codex or agy to pick one for a new session."
+	return reply + ". Start a message with claude, codex or agy to pick one for a new session. People other than " + d.boss() + " need their own account for any but the one a group uses."
 }

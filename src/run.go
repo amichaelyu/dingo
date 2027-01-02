@@ -54,6 +54,7 @@ type state struct {
 	Account  string                       `json:"account,omitempty"`       // Claude account for those, or empty for this Mac's login
 	Accounts map[string]string            `json:"accounts,omitempty"`      // the same for the other agents
 	Names    map[string]map[string]string `json:"account_names,omitempty"` // by agent and account, see accounts
+	Own      map[string][]string          `json:"own_accounts,omitempty"`  // agents that people signed in to themselves, see personal.go
 	Unsigned bool                         `json:"unsigned,omitempty"`      // answers aren't signed, except in chats with their own setting
 }
 
@@ -95,7 +96,7 @@ type dingo struct {
 	lanes    map[string]*lane
 	asked    map[string]askedBy   // by chat, until the next message there
 	refused  map[string]time.Time // by chat, when Dingo last told someone they aren't approved
-	login    *pending             // sign-in under way
+	logins   map[string]*pending  // sign-ins under way, by who is signing in
 	unsent   []*job
 	retrying bool
 	st       state
@@ -296,7 +297,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	name, approved := d.people.Name(sender) // the name is looked up below
 	owner := d.owners[sender] || d.full[sender]
 	full := d.full[sender] && !group
-	if !approved && !owner && !(group && d.member(key, sender)) {
+	mine, own := personalCommand(d.trigger.ReplaceAllString(text, " "))
+	guest := !approved && !owner && !group && (mine != "" || d.signInCode(sender, text) != nil) && d.asksSomewhere(sender)
+	if !approved && !owner && !guest && !(group && d.member(key, sender)) {
 		log.Printf("ignored a message from %s, who isn't approved", sender)
 		if group && fresh && tagged && d.mayRefuse(key) {
 			d.spawn(func() {
@@ -313,8 +316,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	}
 	var code *pending
 	shown := text
-	if !group && owner {
-		if code = d.signInCode(text); code != nil {
+	if !group {
+		if code = d.signInCode(sender, text); code != nil {
 			shown = "(a sign-in code)"
 		}
 	}
@@ -377,11 +380,15 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		if _, err := io.WriteString(code.stdin, text+"\n"); err != nil {
 			log.Printf("passing on a sign-in code: %v", err)
 		}
+	case mine != "" && !owner && group:
+		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
+	case mine != "" && !owner:
+		d.spawn(func() { d.personal(j, mine, own) })
 	case about == "agent":
 		d.enqueue(key, func(c *work.Chat) { d.answer(j, d.whichAgent(c)) })
 	case about != "" && !owner:
 		d.spawn(func() {
-			d.answer(j, "Sorry mate, only "+d.boss()+" can change that. 🐾 You can start a message with claude, codex or agy to pick one for a session.")
+			d.answer(j, "Sorry mate, only "+d.boss()+" can change that. 🐾 You can start a message with claude, codex or agy to pick one you're signed in to for a session.")
 		})
 	case about == "use":
 		d.cut(key)
@@ -610,6 +617,7 @@ func (d *dingo) command(verb, handle, name string) string {
 	case "remove":
 		// Also from the chats that `auth owner/name` let them use.
 		chats := d.removeMember(handle)
+		d.dropAllPersonal(handle)
 		if err = d.people.Remove(handle); chats > 0 {
 			err = nil
 		}
@@ -649,6 +657,11 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	if time.Since(c.Last) > branchIdle {
 		c.NewBranch()
 	}
+	sender, group := people.HandleKey(j.Msg.Sender), j.Msg.Chat.Group
+	if problem := d.needsOwn(c, group, sender, j.named); problem != "" {
+		d.answer(j, problem)
+		return
+	}
 	last := c.Latest
 	session, started := d.pickTalk(c, j, j.named)
 	if j.Timer != 0 {
@@ -662,7 +675,16 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 	}
 	c.Used, c.Full = time.Now(), full
 	o := agents.Options{Full: full, Agent: who}
-	if account := d.accountFor(c, who.Cmd); account != t.Account {
+	account, personal, ok := d.accountBy(c, group, sender, who.Cmd)
+	if !ok { // pickTalk sees to that
+		log.Printf("%s may not use %s here", sender, who.Name)
+		d.fail(j, failed)
+		return
+	}
+	if err := d.work.MoveIn(c); err != nil {
+		log.Printf("moving older conversations: %v", err) // they start over then
+	}
+	if account != t.Account {
 		if err := d.work.SwitchAccount(c, t, account); err != nil {
 			log.Printf("starting a new session: %v", err)
 			t.ID, t.Notes = "", ""
@@ -747,7 +769,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 		cancel()
 	}()
 	start := time.Now()
-	o.Rules, o.Home, o.Tmp, o.Stale = d.named(rules), d.work.AgentHome(who.Cmd, o.Account, full), tmp, last != "" && last != session
+	o.Rules, o.Home, o.Tmp, o.Stale = d.named(rules), d.work.HomeIn(c, who.Cmd, o.Account), tmp, last != "" && last != session
 	for range maxSettles {
 		time.Sleep(d.settles)
 		if d.settles == 0 || len(d.takeIn(l, c, j)) == 0 {
@@ -853,16 +875,23 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 			var said agents.Error
 			if errors.As(err, &said) {
 				text := said.Text
-				if o.Account != "" { // by its id
+				if personal {
+					text = strings.Replace(text, "account "+strconv.Quote(o.Account), "account of "+name, 1)
+				} else if o.Account != "" { // by its id
 					text = strings.Replace(text, strconv.Quote(o.Account), d.accountTitle(who.Cmd, o.Account), 1)
 					text = strings.Replace(text, " account the account ", " account ", 1)
 				}
 				reply += " It said: " + util.Short(text, 300)
 			}
-			if j.Timer == 0 {
+			if j.Timer == 0 && (d.owners[sender] || d.full[sender]) {
 				reply += "\n\nTo try another agent, start a new message with claude, codex or agy."
 			}
-			if from := people.HandleKey(j.Msg.Sender); d.owners[from] || d.full[from] {
+			if personal {
+				reply += " This runs on " + name + "'s own account. If it's signed out, text me \"login " + who.Cmd + "\" directly."
+				if group && who == d.agentFor(c) {
+					reply += " Or text \"logout " + who.Cmd + "\", to use " + d.boss() + "'s in this group."
+				}
+			} else if from := people.HandleKey(j.Msg.Sender); d.owners[from] || d.full[from] {
 				called := ""
 				if o.Account != "" {
 					_, names := d.accounts(who.Cmd)

@@ -126,7 +126,7 @@ func nameFor(email string) string {
 	if i > 0 && slices.Contains([]string{"ac", "co", "com", "edu", "gov", "net", "org"}, parts[i]) { // ox.ac.uk
 		i--
 	}
-	if !work.AccountName(parts[i]) {
+	if !work.CanCall(parts[i]) {
 		return ""
 	}
 	return parts[i]
@@ -187,7 +187,7 @@ func (d *dingo) rename(a *agents.Agent, from, to string) string {
 	switch other := d.accountID(a.Cmd, to); {
 	case id == "":
 		return d.unknownAccount(a, from)
-	case !work.AccountName(to) && (to != thisMac || id != thisMac):
+	case !work.CanCall(to) && (to != thisMac || id != thisMac):
 		return badName
 	case other != "" && other != id:
 		return "There is another " + a.Name + " account called " + to + " already, so I changed nothing."
@@ -223,7 +223,7 @@ func (d *dingo) unknownAccount(a *agents.Agent, name string) string {
 	if id := d.accountID(a.Cmd, name); id == thisMac || id != "" && d.work.HasAccount(a.Cmd, id) {
 		return ""
 	}
-	if !work.AccountName(name) {
+	if !work.CanCall(name) {
 		return badName
 	}
 	return "I don't have a working " + a.Name + " account called " + name + ". Text me \"login " + a.Cmd + " " + name + "\" directly."
@@ -324,7 +324,7 @@ func (d *dingo) listAccounts(c *work.Chat) string {
 		}
 		reply += "\n"
 	}
-	return reply + "Text \"login codex\" to add one, \"account codex\" and a name to use it in a chat, or \"default account codex\" and a name for every chat. The same works with claude and agy."
+	return reply + d.personalUsers() + "Text \"login codex\" to add one, \"account codex\" and a name to use it in a chat, or \"default account codex\" and a name for every chat. The same works with claude and agy."
 }
 
 // signInAccount signs in to an account. Without a name that is this Mac's login if it is
@@ -335,7 +335,7 @@ func (d *dingo) signInAccount(j *job, a *agents.Agent, name string) {
 		if id = d.accountID(a.Cmd, name); id == thisMac {
 			d.signIn(j, a, "", "")
 			return
-		} else if id == "" && !work.AccountName(name) {
+		} else if id == "" && !work.CanCall(name) {
 			d.answer(j, badName)
 			return
 		}

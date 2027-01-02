@@ -1,8 +1,46 @@
 package work
 
-import "path/filepath"
+import (
+	"path/filepath"
 
-// AgentHome is the folder an agent keeps its conversations under. account is the
+	"dingo/src/util"
+)
+
+// HomeIn is the folder an agent keeps a chat's conversations under. In the sandbox each
+// chat has one of its own: an agent can read all of it with its own tools, which are not
+// held back like the commands it runs.
+func (w *Worker) HomeIn(c *Chat, agent, account string) string {
+	if c.Full || agent == "codex" { // whose tools are all held back
+		return w.AgentHome(agent, account, c.Full)
+	}
+	return filepath.Join(w.chatHomes(c), filepath.Base(w.AgentHome(agent, account, false)))
+}
+
+func (w *Worker) chatHomes(c *Chat) string { return filepath.Join(w.Logins, "chats", c.ID) }
+
+// MoveIn moves Claude's conversations of a chat to its own home, from when all chats shared
+// one.
+func (w *Worker) MoveIn(c *Chat) error {
+	if c.Full {
+		return nil
+	}
+	slug := ClaudeSlug(w.Root(c))
+	for _, t := range c.Talks {
+		if t.Agent != "claude" || t.ID == "" {
+			continue
+		}
+		old := filepath.Join(w.AgentHome("claude", t.Account, false), "projects", slug)
+		if !util.Exists(filepath.Join(old, t.ID+".jsonl")) {
+			continue
+		}
+		if err := moveTalk(t.ID, old, filepath.Join(w.projectsOf(c, t), slug)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AgentHome is the folder an agent keeps its conversations under, apart from HomeIn. account is the
 // one of its accounts that it uses, if not this Mac's login.
 func (w *Worker) AgentHome(name, account string, full bool) string {
 	switch {
@@ -23,5 +61,5 @@ func (w *Worker) projectsOf(c *Chat, t *Talk) string {
 	if c.Full {
 		return w.Projects
 	}
-	return filepath.Join(w.AgentHome("claude", t.Account, false), "projects")
+	return filepath.Join(w.HomeIn(c, "claude", t.Account), "projects")
 }

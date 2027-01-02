@@ -12,12 +12,15 @@ import (
 	"time"
 
 	"dingo/src/agents"
+	"dingo/src/people"
+	"dingo/src/work"
 )
 
 // Everything runs on the owner's subscriptions, with the logins of this Mac.
 // The sandbox can't use Claude's and Antigravity's where they are, so Dingo passes
 // them on, see work/pass.go. The owner signs in by texting "login" and an agent.
-// Each agent can have more accounts, see accounts.go.
+// Each agent can have more accounts, see accounts.go, and people can use their own, see
+// personal.go.
 
 // pending is a sign-in that is waiting for the owner.
 type pending struct {
@@ -26,15 +29,15 @@ type pending struct {
 	cancel context.CancelFunc
 }
 
-// signInCode returns the sign-in that a message is the code for, or nil.
-func (d *dingo) signInCode(text string) *pending {
+// signInCode returns the sign-in of someone that their message is the code for, or nil.
+func (d *dingo) signInCode(handle, text string) *pending {
 	if len(text) < 20 || strings.ContainsAny(text, " \n\t") {
 		return nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.login != nil && d.login.agent.Cmd != "codex" { // that one takes no code
-		return d.login
+	if l := d.logins[handle]; l != nil && l.agent.Cmd != "codex" { // that one takes no code
+		return l
 	}
 	return nil
 }
@@ -47,7 +50,7 @@ func (d *dingo) signIn(j *job, a *agents.Agent, account, name string) {
 		d.answer(j, a.Name+" isn't installed on this Mac yet.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), loginTime)
 	defer cancel()
 	called, text := a.Name, "login "+a.Cmd
 	if name != "" {
@@ -65,7 +68,9 @@ func (d *dingo) signIn(j *job, a *agents.Agent, account, name string) {
 		err = errors.New("still not signed in")
 	}
 	reply := "You're in. 🐾 " + a.Name + " is ready to go."
-	if account != "" && err == nil {
+	if work.IsPersonal(account) && err == nil {
+		reply = d.signedInPersonally(j, a)
+	} else if account != "" && err == nil {
 		name = d.signedInAs(a, account, name)
 		reply = "You're in. 🐾 This " + a.Name + " account is called " + name + ". Text \"account " + a.Cmd + " " + name + "\" in a chat to use it there, or \"default account " + a.Cmd + " " + name + "\" for every chat."
 	}
@@ -104,20 +109,20 @@ func signInText(a *agents.Agent, out string) string {
 
 // loginCommand prepares a sign-in or status command. Call cleanup after it.
 func (d *dingo) loginCommand(ctx context.Context, a *agents.Agent, account string, args []string) (cmd *exec.Cmd, cleanup func(), err error) {
-	work, err := os.MkdirTemp("", "dingo-login-")
+	dir, err := os.MkdirTemp("", "dingo-login-")
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup = func() { os.RemoveAll(work) }
+	cleanup = func() { os.RemoveAll(dir) }
 	if account != "" {
-		if cmd, err = d.work.AccountCommand(ctx, a, account, work, args...); err != nil {
+		if cmd, err = d.work.AccountCommand(ctx, a, account, dir, args...); err != nil {
 			cleanup()
 			return nil, nil, err
 		}
 		return cmd, cleanup, nil
 	}
 	cmd = exec.CommandContext(ctx, a.Cmd, args...)
-	cmd.Dir = work
+	cmd.Dir = dir
 	cmd.WaitDelay = 5 * time.Second
 	return cmd, cleanup, nil
 }
@@ -136,15 +141,19 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 	cmd.Stdout, cmd.Stderr = w, w
 	l := &pending{agent: a, stdin: stdin, cancel: cancel}
 	d.mu.Lock()
-	if d.login != nil {
-		d.login.cancel()
+	who := people.HandleKey(j.Msg.Sender)
+	if had := d.logins[who]; had != nil {
+		had.cancel()
 	}
-	d.login = l
+	if d.logins == nil {
+		d.logins = map[string]*pending{}
+	}
+	d.logins[who] = l
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
-		if d.login == l {
-			d.login = nil
+		if d.logins[who] == l {
+			delete(d.logins, who)
 		}
 		d.mu.Unlock()
 	}()
@@ -163,11 +172,16 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 					told = true
 					if account != "" { // the browser may still be signed in to another one
 						with := " with the account you want to add"
-						if name != "" {
+						if work.IsPersonal(account) {
+							with = " with your own account"
+						} else if name != "" {
 							with = " with the account you want to call " + name
 						}
 						text = strings.Replace(text, "sign in,", "sign in"+with+",", 1)
 						text = strings.Replace(text, "sign in to ChatGPT", "sign in to ChatGPT"+with, 1)
+					}
+					if work.IsPersonal(account) {
+						text += d.personalNotice()
 					}
 					d.answer(j, text)
 				}

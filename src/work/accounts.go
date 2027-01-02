@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"dingo/src/agents"
@@ -38,6 +39,36 @@ var accountName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,19}$`)
 // after an agent from the agent.
 func AccountName(s string) bool {
 	return accountName.MatchString(s) && s != "default" && s != "mac" && agents.Named(s) == nil
+}
+
+// Personal is how the ids of accounts start that other people signed in to. They are only
+// for what those people ask, so they aren't among the owner's.
+const Personal = "user-"
+
+func IsPersonal(id string) bool { return strings.HasPrefix(id, Personal) }
+
+// CanCall reports whether the owner can call an account this.
+func CanCall(name string) bool { return AccountName(name) && !IsPersonal(name) }
+
+// DropAccount deletes an account's login, and the copies that chats got.
+func (w *Worker) DropAccount(agent, name string) error {
+	if !AccountName(name) {
+		return errors.New("not a name for an account")
+	}
+	w.passes.Lock()
+	defer w.passes.Unlock()
+	homes, err := filepath.Glob(filepath.Join(w.Logins, "chats", "*", agent+"-"+name)) // also have conversations, which stay
+	if err != nil {
+		return err
+	}
+	for _, home := range homes {
+		for _, f := range append(agents.LoginFiles[agent], "copied-from") {
+			if err := os.Remove(filepath.Join(home, f)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return os.RemoveAll(w.accountDir(agent, name))
 }
 
 // accountDir is an account's folder. Claude's were there first, so they have no folder of
@@ -73,11 +104,11 @@ func (c *Chat) SetAccount(agent, name string) {
 	c.Accounts = all
 }
 
-// AccountNames lists an agent's named accounts.
+// AccountNames lists the owner's named accounts of an agent.
 func (w *Worker) AccountNames(agent string) (names []string) {
 	dirs, _ := filepath.Glob(w.accountDir(agent, "*"))
 	for _, dir := range dirs {
-		if name := filepath.Base(dir); AccountName(name) && hasLogin(agent, dir) {
+		if name := filepath.Base(dir); CanCall(name) && hasLogin(agent, dir) {
 			names = append(names, name)
 		}
 	}
@@ -249,12 +280,22 @@ func (w *Worker) accountToken(ctx context.Context, name string) (string, error) 
 
 // SwitchAccount has a session carry on with another account, or with this Mac's
 // login if it is empty. In the sandbox each Claude account has its own home, and the
-// conversation moves there. The other agents start over, as their accounts can't read
-// each other's conversations.
+// conversation moves there. With the other agents, each account has a conversation of its
+// own in the session, as they can't read each other's.
 func (w *Worker) SwitchAccount(c *Chat, t *Talk, account string) error {
 	if t.Agent != "claude" {
-		t.Account, t.Moved = account, t.Moved || t.ID != ""
-		t.ID, t.Notes, t.Timers = "", "", ""
+		ids := maps.Clone(t.IDs) // saved copies share it
+		if ids == nil {
+			ids = map[string]string{}
+		}
+		had := t.ID != "" || t.Moved
+		if t.ID != "" {
+			ids[t.Account] = t.ID
+		}
+		t.ID = ids[account]
+		delete(ids, account)
+		t.IDs, t.Account, t.Moved = ids, account, had
+		t.Notes, t.Timers = "", ""
 		return nil
 	}
 	from, to := w.projectsOf(c, t), ""

@@ -140,6 +140,7 @@ const ClaudeRules = `You are Dingo. You answer messages from people who maintain
 - Nobody can answer a question tool or approve anything while you work. If a request is unclear, change nothing and make one short question your final answer. The reply comes as the next message.
 - When someone says what to call them, end with the line NAME: <name>.
 - You can't change your settings here, such as your signature, reminders or who may ask. Only {owner} can, by asking you in their direct chat.
+- In a group, what people ask runs on {owner}'s account for the group's usual agent. For another agent, and for everything in a direct chat, they need their own Claude, Codex or Antigravity account: they text you "login claude", "login codex" or "login agy" in a direct message, never here, and "logout claude" undoes it.
 - Your final answer is one to three short sentences, unless they ask for more.
 ` + texting + `
 ` + memoryRules + `- If you changed files, end with a separate last line "COMMIT: <summary under 72 characters>". Say what changed ("Add photos to gallery"): the branch is named after it.`
@@ -468,9 +469,9 @@ func (w *Worker) Do(ctx context.Context, c *Chat, t *Talk, prompt string, o agen
 	if t.ID != "" && t.Rules != rules {
 		prompt = "(Your instructions have changed since your last message. These apply now, whatever you said or were told before:\n\n" + o.Rules + "\n)\n\n" + prompt
 	}
-	moved := t.ID == "" && t.Moved && t.Agent != "claude"
+	moved := t.Moved && t.Agent != "claude"
 	if moved {
-		prompt = "(You now use another account, which can't take over the conversation so far. Say so if what follows refers to it.)\n\n" + prompt
+		prompt = "(Messages here since you last answered, or before this, may have gone to another account, whose conversation you can't see. Say so if what follows refers to it.)\n\n" + prompt
 	}
 	text, id, err := w.Ask(ctx, w.Root(c), prompt, t.ID, o)
 	if moved && err == nil {

@@ -35,7 +35,11 @@ func (w *Worker) openAccount(agent, dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	for _, f := range ownSettings[agent] {
+	settings := ownSettings[agent]
+	if IsPersonal(filepath.Base(dir)) { // not the owner's
+		settings = nil
+	}
+	for _, f := range settings {
 		from, to := filepath.Join(w.Home, f), filepath.Join(dir, f)
 		if agent == "codex" {
 			to = filepath.Join(dir, filepath.Base(f))

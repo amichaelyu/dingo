@@ -70,6 +70,10 @@ agents: `claude`, `codex`, `agy`.
   works, and calls it after the domain of its email. `login codex work` calls it work. `account codex work` uses it in the chat, `default account codex work` in every chat, and
   `accounts` lists them with their emails. The same works with `claude` and `agy`. Ask Dingo to
   rename one.
+- Other people never get your accounts in a direct chat, and in a group only the one for the
+  group's usual agent. For the rest they use their own subscription: they text Dingo
+  `login claude`, `login codex` or `login agy` directly. `logout claude` deletes that login, and
+  `accounts` shows theirs. Their number or address has to be the one they use in the group.
 - These, `stop` and `ping` are the only commands. The agent does everything else.
 - Owners with `full_access` can also ask for any of these in their own words in a direct
   message, for that chat, another chat by name, or every chat, and for the rest of the settings: who may
@@ -149,6 +153,11 @@ commands they run can do:
   long. Claude Code's settings, MCP servers and conversations stay the same.
   Each Codex and Antigravity account is a home folder of its own, which shares your settings
   but not your conversations, so a session starts over when its account changes.
+- **Each chat in the sandbox has its own folder for agents** in `data/logins/chats/`, as their own
+  tools can read all of it. The login in it is denied to them.
+- **People's own logins** are in `data/accounts/` too, so you and agents in `full_access` chats
+  could use them. Dingo tells people that they are stored on your Mac when they sign in. It only
+  uses them for what that person asks in the sandbox, and deletes them when you remove the person.
 - **It isn't a guarantee.** A malicious page or package could still get an agent to
   send out the files of that chat, so keep secrets out of its repos.
 

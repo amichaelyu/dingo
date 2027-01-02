@@ -141,8 +141,17 @@ func (w *Worker) Files(c *Chat) []string {
 		root := filepath.Join(w.Ws, dir)
 		paths = append(paths, root)
 	}
+	homes := ""
+	if !c.Full && c.ID != "" {
+		homes = w.chatHomes(c)
+		paths = append(paths, homes)
+	}
 	for _, t := range c.Talks {
-		paths = append(paths, w.talkFiles(c, t)...)
+		for _, p := range w.talkFiles(c, t) {
+			if homes == "" || !strings.HasPrefix(p, homes+"/") { // or it would count twice
+				paths = append(paths, p)
+			}
+		}
 	}
 	return append(paths, filepath.Join(w.Tmp, c.ID))
 }

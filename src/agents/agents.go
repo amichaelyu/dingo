@@ -55,6 +55,14 @@ const sandboxRules = `
 
 const DefaultAgent = "claude"
 
+// LoginFiles are where agents keep their login in their home folder. In our sandbox the agent
+// itself has to read them, and so could its own tools, which these are denied to. Codex's
+// sandbox sees to that.
+var LoginFiles = map[string][]string{
+	"claude": {".credentials.json"},
+	"agy":    {AgyFolder + "/antigravity-oauth-token", AgyFolder + "/antigravity-oauth-token-unified"},
+}
+
 var All = map[string]*Agent{
 	"claude": {
 		Cmd: "claude", Name: "Claude", Login: []string{"auth", "login", "--claudeai"}, Status: []string{"auth", "status"},
@@ -114,6 +122,9 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 		"--system-prompt-snapshot", "off", "--append-system-prompt", o.Rules + claudeCoding}
 	if !o.Full { // nothing in the folder may change how it runs
 		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--disallowed-tools", "AskUserQuestion")
+		for _, f := range LoginFiles["claude"] {
+			args = append(args, "Read(/"+filepath.Join(o.Home, f)+")") // two slashes: from the root
+		}
 	}
 	if o.Think != "" {
 		args = append(args, "--effort", o.Think)
@@ -169,6 +180,16 @@ const codexNetwork = `{enabled=true,mode="full",domains={"*"="allow"},allow_loca
 
 func agyAsk(prompt, resume string, o Options) ([]string, string) {
 	args := []string{"--no-server", "--dangerously-skip-permissions", "--disable-slash-commands", "--output-format", "json"}
+	if !o.Full {
+		var deny []string
+		for _, f := range LoginFiles["agy"] {
+			for _, verb := range []string{"read_file", "write_file"} {
+				deny = append(deny, verb+"("+filepath.Join(o.Home, f)+")")
+			}
+		}
+		b, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": deny}})
+		args = append(args, "--settings", string(b))
+	}
 	if resume != "" {
 		args = append(args, "--conversation", resume)
 	}

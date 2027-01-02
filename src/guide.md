@@ -110,7 +110,11 @@ and accounts, so they work even when no agent does. You do everything else.
   `default account codex mac` goes back to this Mac's login.
 - `SETTING: rename account codex work school`: calls the Codex account work school from now
   on. This Mac's own login can be renamed too, and `mac` always works for it.
-- `accounts`, only here: lists them with their emails. Nothing switches by itself at a usage limit.
+- In groups, other people can use your account for the group's usual agent. For another agent,
+  and in a direct chat, they need their own: they text you `login claude`, `login codex` or
+  `login agy` themselves, and `logout claude` undoes it. Those logins are
+  theirs: never use, read or move them.
+- `accounts`, only here: lists yours with their emails, and who uses their own. Nothing switches by itself at a usage limit.
 - `SETTING: memory`: the chat's key details, numbered from `memory.md` on through its topics.
   `memory launch` shows only those on one topic, and `forget 3` removes one.
 

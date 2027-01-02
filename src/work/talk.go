@@ -2,6 +2,7 @@ package work
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,8 +38,9 @@ type Talk struct {
 	Timers string    `json:"timers,omitempty"` // which reminders it had last, see reminders.go
 	Offers []string  `json:"offers,omitempty"` // orders that the last answer offered, see github.go
 
-	Account string `json:"account,omitempty"` // the agent's account it uses, or empty for this Mac's login
-	Moved   bool   `json:"moved,omitempty"`   // it began on another account
+	Account string            `json:"account,omitempty"` // the agent's account it uses, or empty for this Mac's login
+	IDs     map[string]string `json:"ids,omitempty"`     // conversations on its other accounts, see SwitchAccount
+	Moved   bool              `json:"moved,omitempty"`   // it began on another account
 }
 
 // Hear gives a message its number in the talk.
@@ -77,7 +79,7 @@ func (w *Worker) DropTalks(c *Chat, since time.Time) error {
 
 // talkFiles lists the files of a conversation.
 func (w *Worker) talkFiles(c *Chat, t *Talk) (paths []string) {
-	if t.ID == "" {
+	if t.ID == "" && len(t.IDs) == 0 {
 		return nil
 	}
 	if t.Agent == "claude" {
@@ -91,8 +93,17 @@ func (w *Worker) talkFiles(c *Chat, t *Talk) (paths []string) {
 	}
 	if a := agents.All[t.Agent]; a != nil {
 		for _, pattern := range a.Talks {
-			found, _ := filepath.Glob(filepath.Join(w.AgentHome(a.Cmd, t.Account, c.Full), strings.ReplaceAll(pattern, "{id}", t.ID)))
-			paths = append(paths, found...)
+			all := maps.Clone(t.IDs)
+			if all == nil {
+				all = map[string]string{}
+			}
+			all[t.Account] = t.ID
+			for account, id := range all {
+				if id != "" {
+					found, _ := filepath.Glob(filepath.Join(w.HomeIn(c, a.Cmd, account), strings.ReplaceAll(pattern, "{id}", id)))
+					paths = append(paths, found...)
+				}
+			}
 		}
 	}
 	return paths

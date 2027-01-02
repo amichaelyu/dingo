@@ -12,7 +12,7 @@
 - **Don't add hard-coded commands.** What people text goes to the agent, which works out what
   they mean. If it can't do something by itself, give it a line to end its answer with, as in
   `src/settings.go`, and say so in its rules. The only texts Dingo answers itself are `stop`,
-  `ping`, `auth`, `unauth` and the ones about agents and accounts.
+  `ping`, `auth`, `unauth` and the ones about agents and accounts, such as `login` and `logout`.
 - Mail comes from anyone, so the Claude that reads it gets no tools, and its answer only ever
   goes out as text: keep both that way. Claude Code also reads files that a prompt names with
   an `@`, even without tools: `ask` turns that off, and `src/mail.go` writes the `@` another way.

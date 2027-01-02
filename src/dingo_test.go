@@ -200,7 +200,7 @@ func newBareRig(t *testing.T, tmp string, repos map[string]work.Repo) *rig {
 		keep:    30 * 24 * time.Hour,
 		logPath: filepath.Join(tmp, "dingo.log"),
 		client:  r.out,
-		st:      state{Seen: map[string]time.Time{}, Chats: map[string]*work.Chat{}},
+		st:      state{Seen: map[string]time.Time{}, Chats: map[string]*work.Chat{}, Own: map[string][]string{robin: agentOrder, sam: agentOrder}},
 		waits:   []time.Duration{time.Millisecond},
 		giveUp:  answerWithin,
 		slots:   make(chan bool, maxParallel),
@@ -554,13 +554,14 @@ func TestGroupRenameMovesEverything(t *testing.T) {
 	}
 	first := r.groupMsg("G", "Old", owner, "@dingo hello")
 	r.deliver(first)
-	old := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "Old")))
+	projects := filepath.Join(r.work.HomeIn(r.lanes["G"].c, "claude", ""), "projects")
+	old := filepath.Join(projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "Old")))
 	write(t, filepath.Join(old, "conv-1.jsonl"), "talk")
 	write(t, filepath.Join(old, "conv-1", "tool.txt"), "x")
 	write(t, filepath.Join(old, "other.jsonl"), "someone else's")
 
 	r.rename("G", "New")
-	next := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "New")))
+	next := filepath.Join(projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "New")))
 	if util.Exists(filepath.Join(r.work.Ws, "Old")) || read(t, filepath.Join(r.work.Ws, "New", site, "page.md")) != "one\n" {
 		t.Fatal("the folder didn't move")
 	}
@@ -610,7 +611,8 @@ func TestInterruptedRenameIsFinished(t *testing.T) {
 	for _, moved := range []bool{false, true} {
 		r := newRig(t)
 		r.group("G", "Old", owner, "@dingo hello")
-		old := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "Old")))
+		projects := filepath.Join(r.work.HomeIn(r.lanes["G"].c, "claude", ""), "projects")
+		old := filepath.Join(projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "Old")))
 		write(t, filepath.Join(old, "conv-1.jsonl"), "talk")
 		r.lanes["G"].c.Next, r.lanes["G"].c.Title = "New", "New"
 		if moved { // the crash came after the folder moved
@@ -620,7 +622,7 @@ func TestInterruptedRenameIsFinished(t *testing.T) {
 		}
 		r.group("G", "New", owner, "@dingo hello")
 		c := r.lanes["G"].c
-		next := filepath.Join(r.work.Projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "New")))
+		next := filepath.Join(projects, work.ClaudeSlug(filepath.Join(r.work.Ws, "New")))
 		if c.Dir != "New" || c.Next != "" || util.Exists(filepath.Join(r.work.Ws, "Old")) || !util.Exists(filepath.Join(next, "conv-1.jsonl")) {
 			t.Fatalf("moved=%t: chat is %+v", moved, *c)
 		}
@@ -791,7 +793,7 @@ func (r *rig) used(name string, ago time.Duration, n int) *work.Chat {
 }
 
 func (r *rig) talk(c *work.Chat) string {
-	return filepath.Join(r.work.Projects, work.ClaudeSlug(r.work.Root(c)), c.Talks[c.Latest].ID+".jsonl")
+	return filepath.Join(r.work.HomeIn(c, "claude", c.Talks[c.Latest].Account), "projects", work.ClaudeSlug(r.work.Root(c)), c.Talks[c.Latest].ID+".jsonl")
 }
 
 func TestOldSessionsAreRemoved(t *testing.T) {
@@ -825,7 +827,7 @@ func TestOldestSessionsGoWhenSpaceRunsOut(t *testing.T) {
 	r.used("Two", 3*time.Hour, 1<<20)
 	r.used("One", 2*time.Hour, 1<<20)
 	r.used("Three", time.Hour, 1<<20)
-	r.limit = work.Size(filepath.Dir(r.work.Ws)) + 3<<20 - 1 // one byte too little
+	r.limit = work.Size(filepath.Dir(r.work.Ws)) - 1 // one byte too little
 	r.tidy(time.Now())
 	var left []string
 	for _, name := range []string{"One", "Two", "Three"} {
