@@ -54,6 +54,16 @@ type File struct {
 	Ref  json.RawMessage `json:"ref"` // what the connector needs to fetch it
 }
 
+// Location is where somebody who shares it was last seen.
+type Location struct {
+	Known     bool    `json:"known"` // without it there is only the share itself
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	Accuracy  float64 `json:"accuracy"` // in meters
+	Seen      int64   `json:"seen"`     // milliseconds since 1970
+	Address   string  `json:"address"`
+}
+
 // Outgoing is a text to send.
 type Outgoing struct {
 	To    Room
@@ -113,6 +123,8 @@ type event struct {
 	Code  string `json:"code"`
 	Added bool   `json:"added"`
 	ID    string `json:"id"`
+
+	Locations []Location `json:"locations"`
 }
 
 // connector is a running one.
@@ -297,6 +309,12 @@ func (c *connector) Read(to Room, self json.RawMessage) error {
 func (c *connector) Fetch(ref json.RawMessage, path string) error {
 	_, err := c.call(request{Type: "fetch", Ref: ref, Path: path}, 5*time.Minute)
 	return err
+}
+
+// Locate asks where someone is now. It returns nothing if they don't share that.
+func (c *connector) Locate(handle string) ([]Location, error) {
+	e, err := c.call(request{Type: "locations", Contact: handle}, 6*time.Minute)
+	return e.Locations, err
 }
 
 // Contact adds someone to the platform's address book and reports whether they

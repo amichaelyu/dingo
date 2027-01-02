@@ -26,7 +26,7 @@ connector: [bin/my-connector, run]
 First, once connected:
 
 ```json
-{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts","formatting","reactions","receipts","edits"]}
+{"type":"ready","protocol":1,"name":"My platform","features":["threads","typing","contacts","formatting","reactions","receipts","edits","locations"]}
 ```
 
 `features` lists what the platform can do. Dingo does without the rest.
@@ -78,6 +78,7 @@ Each has a number in `call`. Answer every one, in any order:
 | `read` | `chat`, `self` | Show the sender that Dingo read the message. Only with `receipts` |
 | `fetch` | `ref`, `path` | Save the file at `path` |
 | `contact` | `contact`, `name` | Add the person to the address book, and answer with `"added":true` if they weren't in it. Only with `contacts` |
+| `locations` | `contact` | Say where that person is now, if they share it with Dingo's account. Ask their phone and wait for it, for up to two minutes, rather than answer with an older location. Answer with `"locations":[{"known":true,"latitude":52.1,"longitude":4.3,"accuracy":12,"seen":1767225600000,"address":"1 Main St, Springfield"}]`, `seen` being when they were there; `address` can be left out. Without `known` they share it, but it can't be read; an empty list means they don't. Only with `locations` |
 
 If `send` fails because nobody in the chat can be reached and trying again right
 away is no use, add `"code":"unreachable"`. Dingo then waits longer between

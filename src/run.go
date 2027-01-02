@@ -65,7 +65,11 @@ type dingo struct {
 	data    string
 
 	client connect.Platform
-	inbox  chan incoming
+	locate func(handle string) ([]connect.Location, error) // nil if the connector can't, see where.go
+
+	finding sync.Mutex // guards lookup
+	lookup  *lookup    // the latest
+	inbox   chan incoming
 
 	limit    int64         // bytes of disk Dingo may use
 	keep     time.Duration // how long an unused session stays
@@ -181,6 +185,13 @@ func run(root, data string, known *people.People) error {
 	d.client = link
 	if link.Can("contacts") {
 		known.Contact, known.Later = link.Contact, d.spawn
+	}
+	if link.Can("locations") {
+		d.locate = link.Locate
+		if err := d.serveWhere(); err != nil {
+			log.Printf("can't look up where the owner is: %v", err)
+			d.locate = nil
+		}
 	}
 	log.Printf("ready, %d repo(s)", len(d.cfg.Repos))
 
@@ -424,6 +435,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		})
 	case d.mayTime(sender, group) && timersText.MatchString(bare):
 		d.spawn(func() { d.answer(j, d.timerCommand(key, bare)) })
+	case d.locate != nil && d.mayTime(sender, group) && whereText.MatchString(bare):
+		d.spawn(func() { d.answer(j, d.whereAnswer(msg.Chat)) })
 	case strings.EqualFold(bare, "stop"):
 		d.mu.Lock()
 		var cancel context.CancelFunc
@@ -455,6 +468,9 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	case owner && !group && verb != "":
 		d.spawn(func() { d.answer(j, d.command(verb, handle, who)) })
 	default:
+		if fresh && d.locate != nil && d.mayTime(sender, group) && whereHint.MatchString(text) {
+			d.findPlace()
+		}
 		l := d.lane(key)
 		j.asking = asking{named: named, name: name, text: text, full: full}
 		waiting := d.wait(l, j)
@@ -731,6 +747,9 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 			rules += updateRule + settingsRule + timerRule
 		} else if j.Timer != 0 {
 			rules += taskRule
+		}
+		if d.locate != nil && d.owners[people.HandleKey(j.Msg.Sender)] {
+			rules += strings.ReplaceAll(whereRule, "{dingo}", filepath.Join(filepath.Dir(d.work.Ws), "bin", "dingo"))
 		}
 		d.addGuide(c)
 	}

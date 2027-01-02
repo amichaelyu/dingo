@@ -15,7 +15,8 @@ const usage = `usage: dingo <command>
   run                     answer messages
   allow <number> <name>   approve someone
   remove <number>         remove someone's approval
-  list                    show who is approved`
+  list                    show who is approved
+  where                   show where the owner is, if they share that`
 
 // Main runs the command in os.Args.
 func Main() {
@@ -54,6 +55,8 @@ func Main() {
 			log.Fatal(usage)
 		}
 		err = people.Remove(args[0])
+	case "where":
+		err = where(data, os.Stdout)
 	case "swap": // see update.go
 		err = swap(exe, data)
 	case "list":
