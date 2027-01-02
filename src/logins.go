@@ -24,22 +24,20 @@ import (
 
 // pending is a sign-in that is waiting for someone.
 type pending struct {
-	chat   string // where they asked for it
 	agent  *agents.Agent
 	stdin  io.WriteCloser
 	cancel context.CancelFunc
 }
 
-// signInCode returns the sign-in of someone that their message is the code for, or nil. They
-// can send it where they asked for the sign-in, or directly.
-func (d *dingo) signInCode(handle, chat string, group bool, text string) *pending {
-	text = strings.TrimSpace(d.trigger.ReplaceAllString(text, " "))
-	if len(text) < 20 || strings.ContainsAny(text, " \n\t") {
+// signInCode returns the sign-in of someone that their message is the code for, or nil. It
+// only counts in a direct chat, where the link went.
+func (d *dingo) signInCode(handle string, group bool, text string) *pending {
+	if group || len(text) < 20 || strings.ContainsAny(text, " \n\t") {
 		return nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if l := d.logins[handle]; l != nil && l.agent.Cmd != "codex" && (!group || l.chat == chat) { // that one takes no code
+	if l := d.logins[handle]; l != nil && l.agent.Cmd != "codex" { // that one takes no code
 		return l
 	}
 	return nil
@@ -142,7 +140,7 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 	}
 	r, w := io.Pipe()
 	cmd.Stdout, cmd.Stderr = w, w
-	l := &pending{chat: j.Msg.Chat.ID, agent: a, stdin: stdin, cancel: cancel}
+	l := &pending{agent: a, stdin: stdin, cancel: cancel}
 	d.mu.Lock()
 	who := people.HandleKey(j.Msg.Sender)
 	if had := d.logins[who]; had != nil {
@@ -184,7 +182,7 @@ func (d *dingo) runSignIn(ctx context.Context, cancel context.CancelFunc, j *job
 						text = strings.Replace(text, "sign in to ChatGPT", "sign in to ChatGPT"+with, 1)
 					}
 					if work.IsPersonal(account) {
-						text = d.personalNotice(j, text)
+						text += d.personalNotice()
 					}
 					d.answer(j, text)
 				}

@@ -70,6 +70,8 @@ type dingo struct {
 	client connect.Platform
 	locate func(handle string) ([]connect.Location, error) // nil if the connector can't, see where.go
 
+	direct func(handle string) (connect.Room, error) // the chat with someone; nil if the connector can't
+
 	finding sync.Mutex // guards lookup
 	lookup  *lookup    // the latest
 	inbox   chan incoming
@@ -189,6 +191,9 @@ func run(root, data string, known *people.People) error {
 	if link.Can("contacts") {
 		known.Contact, known.Later = link.Contact, d.spawn
 	}
+	if link.Can("direct") {
+		d.direct = link.Direct
+	}
 	if link.Can("locations") {
 		d.locate = link.Locate
 		if err := d.serveWhere(); err != nil {
@@ -291,8 +296,8 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		j.Talk = d.answers(msg, tagged)
 		j.Adds = !tagged && j.Talk == "" && d.addsOn(key, msg)
 	}
-	code := d.signInCode(sender, key, group, text)
-	if group && !tagged && code == nil && !j.Adds && j.Talk == "" && !d.inTalk(key, msg) {
+	code := d.signInCode(sender, group, text)
+	if group && !tagged && !j.Adds && j.Talk == "" && !d.inTalk(key, msg) {
 		return false
 	}
 	name, approved := d.people.Name(sender) // the name is looked up below
@@ -318,7 +323,6 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	shown := text
 	if code != nil {
 		shown = "(a sign-in code)"
-		text = strings.TrimSpace(d.trigger.ReplaceAllString(text, " "))
 	}
 	if fresh {
 		d.mu.Lock()
