@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"dingo/src/agents"
@@ -151,11 +152,21 @@ func (w *Worker) AskHere(ctx context.Context, dir, prompt, resume string, o agen
 		}
 	}
 	if o.Agent.Cmd == "agy" && !o.Full {
-		if err := w.giveAgyLogin(ctx, o.Home, o.Account); err != nil {
+		done, err := w.giveAgyLogin(ctx, o.Home, o.Account)
+		if err != nil {
 			return "", "", err
 		}
+		defer done()
 	}
-	if o.Agent.Cmd != "claude" && o.Account != "" {
+	if o.Agent.Cmd == "codex" && !o.Full {
+		if o.Account != "" && !w.HasAccount("codex", o.Account) {
+			return "", "", agents.Error{Text: fmt.Sprintf("The Codex account %q isn't signed in", o.Account)}
+		}
+		if err := w.openCodex(o.Home, o.Account); err != nil {
+			return "", "", err
+		}
+		o.Env = []string{"CODEX_HOME=" + o.Home}
+	} else if o.Agent.Cmd != "claude" && o.Account != "" {
 		if o.Env, err = w.accountEnv(o.Agent, o.Account, o.Full); err != nil {
 			return "", "", err
 		}
@@ -200,54 +211,50 @@ func (w *Worker) agyLogin(ctx context.Context) ([]byte, error) {
 	return login, nil
 }
 
-// giveAgyLogin puts an Antigravity login, this Mac's or a named account's, in home, where it looks for it
-// under another name. It renews that copy itself, so it is only replaced after a
-// new sign-in.
-func (w *Worker) giveAgyLogin(ctx context.Context, home, account string) error {
-	w.passes.Lock()
-	defer w.passes.Unlock()
+// giveAgyLogin hands an Antigravity login, this Mac's or a named account's, to the one that
+// is about to start in home. It looks for it in a file there, and its own tools could read
+// that too, whatever they are told: so the file is a pipe, which is gone once it has been
+// read. The sandbox keeps it from writing the login down again. Call done afterwards.
+func (w *Worker) giveAgyLogin(ctx context.Context, home, account string) (done func(), err error) {
 	var login []byte
-	var err error
 	if account != "" {
 		login, err = w.agyAccountLogin(account)
 	} else {
 		login, err = w.agyLogin(ctx)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	to := filepath.Join(home, agents.AgyFolder, "antigravity-oauth-token")
-	from := filepath.Join(home, "copied-from")
-	last, _ := os.ReadFile(from)
-	id, err := agyAccount(login)
-	if err != nil {
-		return err
+	pipe := filepath.Join(home, agents.LoginFiles["agy"][0])
+	clear := func() {
+		for _, f := range append(agents.LoginFiles["agy"], "copied-from") { // also from older versions
+			if err := os.Remove(filepath.Join(home, f)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Printf("removing an Antigravity login: %v", err)
+			}
+		}
 	}
-	if util.Exists(to) && string(last) == id {
-		return nil
+	if err := os.MkdirAll(filepath.Dir(pipe), 0o700); err != nil {
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
-		return err
+	clear()
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		return nil, err
 	}
-	if err := util.WriteFile(to, login); err != nil {
-		return err
-	}
-	// Antigravity makes this one from the other and then prefers it, so an old one has to go.
-	if err := os.Remove(to + "-unified"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return util.WriteFile(from, []byte(id))
-}
-
-// agyAccount tells sign-ins apart. The rest of a login changes as it is renewed.
-func agyAccount(login []byte) (string, error) {
-	var l struct {
-		Token struct {
-			Refresh string `json:"refresh_token"`
-		} `json:"token"`
-	}
-	if json.Unmarshal(login, &l) != nil || l.Token.Refresh == "" {
-		return "", errors.New("Antigravity's login isn't in a form I know")
-	}
-	return util.Hash(l.Token.Refresh), nil
+	ctx, cancel := context.WithCancel(ctx)
+	gone := make(chan bool)
+	go func() {
+		defer close(gone)
+		defer clear()
+		for ctx.Err() == nil {
+			f, err := os.OpenFile(pipe, os.O_WRONLY|syscall.O_NONBLOCK, 0) // fails until it is being read
+			if err == nil {
+				os.Remove(pipe)
+				f.Write(login)
+				f.Close()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	return func() { cancel(); <-gone }, nil
 }

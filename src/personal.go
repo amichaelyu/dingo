@@ -15,7 +15,7 @@ import (
 )
 
 // Anyone who may ask in a chat can sign in to agents of their own, by texting "login
-// claude" directly. What they ask then runs on their account and not the owner's, in the
+// claude", there or directly. What they ask then runs on their account and not the owner's, in the
 // same sandbox. Of the owner's accounts they only get the one that a group uses for its
 // usual agent, and only in that group: for another agent, and in a direct chat, they need
 // their own. The owner picks accounts per chat instead, see accounts.go.
@@ -82,7 +82,7 @@ func (d *dingo) needsOwn(c *work.Chat, group bool, handle string, named *agents.
 		return ""
 	}
 	if group {
-		return "Here you can use " + d.agentFor(c).Name + ", or an account of your own. 🐾 For " + named.Name + ", text me \"login " + named.Cmd + "\" directly."
+		return "Here you can use " + d.agentFor(c).Name + ", or an account of your own. 🐾 For " + named.Name + ", text \"@" + d.cfg.Trigger + " login " + named.Cmd + "\" here, or \"login " + named.Cmd + "\" to me directly."
 	}
 	return "For " + named.Name + ", you need an account of your own. 🐾 Text \"login " + named.Cmd + "\" to sign in."
 }
@@ -200,9 +200,18 @@ func (d *dingo) signedInPersonally(j *job, a *agents.Agent) string {
 	return "You're in. 🐾 What you ask me uses your own " + a.Name + " account now. Text \"logout " + a.Cmd + "\" to delete the login."
 }
 
-// personalNotice is what someone should know before they sign in.
-func (d *dingo) personalNotice() string {
-	return "\n\nYour login will be stored on " + d.boss() + "'s Mac, and what you ask me counts towards your plan."
+// personalNotice adds what someone should know before they sign in. In a group everyone sees
+// the link and the code. Nobody else can use those to get at the login, but they could sign
+// in to an account of their own by mistake.
+func (d *dingo) personalNotice(j *job, text string) string {
+	if j.Msg.Chat.Group {
+		who := d.people.Called(people.HandleKey(j.Msg.Sender))
+		if who == "" {
+			who = "whoever just asked"
+		}
+		text = "This is only for " + who + ".\n\n" + strings.Replace(text, "then text me the code it gives you", "then send the code it gives you here", 1)
+	}
+	return text + "\n\nYour login will be stored on " + d.boss() + "'s Mac, and what you ask me counts towards your plan."
 }
 
 // personalUsers lists who has an account of their own, for the owner.

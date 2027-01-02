@@ -6,6 +6,10 @@
 (allow process-fork)
 (allow process-exec (literal (param "CLI")) (subpath "/bin") (subpath "/usr/bin") (subpath "/opt/homebrew")
   (subpath (param "WORK")) (subpath (param "TMP"))) ; packages bring their own programs
+; The agent may read its login, so commands must not start it: some of what it can do, such
+; as searching files, would read that for them.
+(deny process-exec (require-all (literal (param "CLI"))
+  (require-not (process-path "/usr/bin/sandbox-exec")) (require-not (process-path (param "CLI")))))
 (allow process-info* (target same-sandbox))
 (allow signal (target same-sandbox))
 (allow sysctl-read)
@@ -41,6 +45,8 @@
 (deny file-write* (regex #"/\.[gG][iI][tT](/|$)"))
 ; uv marks its cache with an empty file. If it is misused, see gitProfile.
 (allow file-write* (require-all (regex #"/\.cache/uv/sdists-v[0-9]+/\.git$") (require-not (vnode-type DIRECTORY))))
+; It gets this login only once, see giveAgyLogin.
+(deny file-write* (require-all (regex #"/antigravity-oauth-token") (subpath (param "HOME"))))
 ; No Keychain, so logins are kept in files under HOME.
 (allow mach-lookup
   (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent")

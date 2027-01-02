@@ -291,14 +291,15 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		j.Talk = d.answers(msg, tagged)
 		j.Adds = !tagged && j.Talk == "" && d.addsOn(key, msg)
 	}
-	if group && !tagged && !j.Adds && j.Talk == "" && !d.inTalk(key, msg) {
+	code := d.signInCode(sender, key, group, text)
+	if group && !tagged && code == nil && !j.Adds && j.Talk == "" && !d.inTalk(key, msg) {
 		return false
 	}
 	name, approved := d.people.Name(sender) // the name is looked up below
 	owner := d.owners[sender] || d.full[sender]
 	full := d.full[sender] && !group
 	mine, own := personalCommand(d.trigger.ReplaceAllString(text, " "))
-	guest := !approved && !owner && !group && (mine != "" || d.signInCode(sender, text) != nil) && d.asksSomewhere(sender)
+	guest := !approved && !owner && !group && (mine != "" || code != nil) && d.asksSomewhere(sender)
 	if !approved && !owner && !guest && !(group && d.member(key, sender)) {
 		log.Printf("ignored a message from %s, who isn't approved", sender)
 		if group && fresh && tagged && d.mayRefuse(key) {
@@ -314,12 +315,10 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 	if d.mayTime(sender, group) {
 		d.mailTo(sender, msg.Chat)
 	}
-	var code *pending
 	shown := text
-	if !group {
-		if code = d.signInCode(sender, text); code != nil {
-			shown = "(a sign-in code)"
-		}
+	if code != nil {
+		shown = "(a sign-in code)"
+		text = strings.TrimSpace(d.trigger.ReplaceAllString(text, " "))
 	}
 	if fresh {
 		d.mu.Lock()
@@ -380,7 +379,7 @@ func (d *dingo) accept(j *job, fresh bool) bool {
 		if _, err := io.WriteString(code.stdin, text+"\n"); err != nil {
 			log.Printf("passing on a sign-in code: %v", err)
 		}
-	case mine != "" && !owner && group:
+	case mine == "accounts" && !owner && group: // it shows their emails
 		d.spawn(func() { d.answer(j, "Text me that directly. 🐾") })
 	case mine != "" && !owner:
 		d.spawn(func() { d.personal(j, mine, own) })
@@ -887,7 +886,7 @@ func (d *dingo) request(l *lane, j *job, c *work.Chat) {
 				reply += "\n\nTo try another agent, start a new message with claude, codex or agy."
 			}
 			if personal {
-				reply += " This runs on " + name + "'s own account. If it's signed out, text me \"login " + who.Cmd + "\" directly."
+				reply += " This runs on " + name + "'s own account. If it's signed out, text me \"login " + who.Cmd + "\"."
 				if group && who == d.agentFor(c) {
 					reply += " Or text \"logout " + who.Cmd + "\", to use " + d.boss() + "'s in this group."
 				}

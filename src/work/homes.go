@@ -1,7 +1,11 @@
 package work
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"dingo/src/util"
 )
@@ -10,10 +14,26 @@ import (
 // chat has one of its own: an agent can read all of it with its own tools, which are not
 // held back like the commands it runs.
 func (w *Worker) HomeIn(c *Chat, agent, account string) string {
-	if c.Full || agent == "codex" { // whose tools are all held back
+	if c.Full {
 		return w.AgentHome(agent, account, c.Full)
 	}
-	return filepath.Join(w.chatHomes(c), filepath.Base(w.AgentHome(agent, account, false)))
+	return filepath.Join(w.chatHomes(c), strings.TrimSuffix(agent+"-"+account, "-"))
+}
+
+// openCodex makes Codex's folder for a chat. Its login stays where it is, as it renews that
+// itself, but the owner's instructions in that place are none of the chat's business.
+func (w *Worker) openCodex(home, account string) error {
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	login, link := filepath.Join(w.AgentHome("codex", account, false), "auth.json"), filepath.Join(home, "auth.json")
+	if to, err := os.Readlink(link); err == nil && to == login {
+		return nil
+	}
+	if err := os.Remove(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Symlink(login, link)
 }
 
 func (w *Worker) chatHomes(c *Chat) string { return filepath.Join(w.Logins, "chats", c.ID) }

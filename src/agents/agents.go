@@ -113,6 +113,10 @@ func claudeClosed(prompt string, o Options) ([]string, string) {
 	return args, prompt
 }
 
+// claudeTools are those in the sandbox. Others act on the account, such as cloud agents and
+// plugins, or reach other sessions.
+const claudeTools = "Agent,Bash,Edit,Monitor,NotebookEdit,Read,TaskStop,WebFetch,WebSearch,Write"
+
 func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 	if o.Closed {
 		return claudeClosed(prompt, o)
@@ -121,9 +125,9 @@ func claudeAsk(prompt, resume string, o Options) ([]string, string) {
 	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", "sonnet", "--agents", claudeCoder, "--dangerously-skip-permissions",
 		"--system-prompt-snapshot", "off", "--append-system-prompt", o.Rules + claudeCoding}
 	if !o.Full { // nothing in the folder may change how it runs
-		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--disallowed-tools", "AskUserQuestion")
+		args = append(args, "--setting-sources", "", "--strict-mcp-config", "--tools", claudeTools, "--disallowed-tools", "AskUserQuestion")
 		for _, f := range LoginFiles["claude"] {
-			args = append(args, "Read(/"+filepath.Join(o.Home, f)+")") // two slashes: from the root
+			args = append(args, "Read(/"+filepath.Join(o.Home, f)+")", "Edit(/"+filepath.Join(o.Home, f)+")") // two slashes: from the root
 		}
 	}
 	if o.Think != "" {
@@ -165,7 +169,8 @@ func codexAsk(prompt, resume string, o Options) ([]string, string) {
 		if o.Memory != "" {
 			files += "," + quote(o.Memory) + `="read",` + quote(o.Memory+".md") + `="read"`
 		}
-		args = append(args, "--ignore-user-config", "--ignore-rules", "-c", `default_permissions="dingo"`,
+		args = append(args, "--ignore-user-config", "--ignore-rules", "--disable", "apps", // those act on the account
+			"-c", `default_permissions="dingo"`,
 			"-c", "permissions.dingo.filesystem={"+files+"}", "-c", "permissions.dingo.network="+codexNetwork)
 	}
 	if resume != "" {
@@ -409,7 +414,14 @@ func ask(ctx context.Context, dir, prompt, resume string, o Options) (text, id s
 			if err != nil {
 				return "", "", err
 			}
+			proxy, err := webProxy()
+			if err != nil {
+				return "", "", err
+			}
 			cmd.Env = append(plainEnv(home, o.Tmp), caches(dir, o.Tmp)...)
+			for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"} { // its own sends commands' traffic on to ours
+				cmd.Env = append(cmd.Env, name+"=http://127.0.0.1:"+proxy)
+			}
 		}
 		if o.Token != "" {
 			done, err := PassToken(cmd, o.Token)
@@ -493,7 +505,30 @@ func public(a netip.Addr) bool {
 			return false
 		}
 	}
-	return true
+	return !nearby(a)
+}
+
+// nearby reports whether an address is this Mac's or in its network. With IPv6 those are
+// public addresses too. A home gets up to a /48 of them.
+func nearby(a netip.Addr) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true
+	}
+	for _, i := range addrs {
+		n, err := netip.ParsePrefix(i.String())
+		if err != nil {
+			continue
+		}
+		own, bits := n.Addr().Unmap(), n.Bits()
+		if own.Is6() {
+			bits = min(bits, 48)
+		}
+		if p, err := own.Prefix(bits); err == nil && p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 var notPublic = []netip.Prefix{
